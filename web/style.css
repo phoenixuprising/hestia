@@ -320,9 +320,10 @@ dialog::backdrop { background: #20382c70; backdrop-filter: blur(2px); }
 .form-stack { display: grid; gap: 13px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .form-grid label:has(textarea) { grid-column: 1 / -1; }
-.email-field { display: flex; align-items: center; gap: .5rem; min-width: 0; position: relative; }
-.email-field .field { flex: 1; min-width: 0; }
-.email-note { position: relative; flex: 0 0 auto; }
+.email-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; column-gap: .5rem; min-width: 0; position: relative; }
+.email-label { grid-column: 1 / -1; display: flex; align-items: baseline; gap: .35rem; font-size: .875rem; font-weight: 650; }
+.email-field .field { min-width: 0; }
+.email-note { position: relative; }
 .email-note summary { cursor: pointer; list-style: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid currentColor; border-radius: 50%; font-size: 1rem; }
 .email-note summary::-webkit-details-marker { display: none; }
 .email-note p { position: absolute; z-index: 5; right: 0; top: calc(100% + .35rem); width: min(20rem, calc(100vw - 2rem)); padding: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--white); box-shadow: var(--shadow); font-size: .875rem; font-weight: 400; overflow-wrap: anywhere; }

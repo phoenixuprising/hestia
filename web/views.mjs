@@ -483,7 +483,8 @@ function privacy() {
 
 function emailField(value = "", id = "account-email") {
   return `<div class="email-field">
-    <label class="field" for="${id}"><span>Email address <small>Optional</small></span><input id="${id}" name="email" type="email" value="${esc(value)}" maxlength="254" autocomplete="email" aria-describedby="email-recovery-text"></label>
+    <label class="email-label" for="${id}">Email address <small>Optional</small></label>
+    <div class="field"><input id="${id}" name="email" type="email" value="${esc(value)}" maxlength="254" autocomplete="email" aria-describedby="email-recovery-text"></div>
     <details class="email-note" id="email-recovery-note"><summary aria-label="Email address information">ⓘ</summary><p id="email-recovery-text">Without an email, you won’t be able to reset your password yourself. Self-service password reset isn’t available yet.</p></details>
   </div>`;
 }
