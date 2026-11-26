@@ -17,16 +17,16 @@ RUN bundle install
 
 FROM ruby:3.4.9-slim-bookworm
 WORKDIR /app
-RUN useradd --create-home hestia && install -d -m 0700 -o hestia -g hestia /data
-COPY --from=gems /usr/local/bundle /usr/local/bundle
-COPY Gemfile Gemfile.lock Rakefile config.ru ./
-COPY app ./app
-COPY bin ./bin
-COPY config ./config
-COPY db ./db
-COPY plugins ./plugins
-COPY web/common/builtins.json web/common/sample-data.json ./web/common/
-COPY --from=frontend /app/public ./public
+RUN useradd --uid 1000 --user-group --create-home hestia && install -d -m 0700 -o hestia -g hestia /data
+COPY --chown=hestia:hestia --from=gems /usr/local/bundle /usr/local/bundle
+COPY --chown=hestia:hestia Gemfile Gemfile.lock Rakefile config.ru ./
+COPY --chown=hestia:hestia app ./app
+COPY --chown=hestia:hestia bin ./bin
+COPY --chown=hestia:hestia config ./config
+COPY --chown=hestia:hestia db ./db
+COPY --chown=hestia:hestia plugins ./plugins
+COPY --chown=hestia:hestia web/common/builtins.json web/common/sample-data.json ./web/common/
+COPY --chown=hestia:hestia --from=frontend /app/public ./public
 ENV RAILS_ENV=production BUNDLE_FROZEN=true BIND_HOST=0.0.0.0 DB_PATH=/data/common-ground.sqlite
 USER hestia
 EXPOSE 8080
