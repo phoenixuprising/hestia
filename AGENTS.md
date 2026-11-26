@@ -29,6 +29,10 @@ These are requirements for future development.
 - Open design task. Decide how to provide end-to-end encryption for all messaging. Evaluate group key management, recovery, and multi-device access so access to server storage does not reveal message contents.
 - Hestia stores message contents in SQLite and checks circle membership before granting access.
 
+## AI-generated images
+
+- Embed a visible, legible-at-displayed-size watermark in every AI-generated image itself: `AI generated` in the bottom-right corner and at least two diagonal `temp. demo image` watermarks. UI overlays and captions do not count.
+
 ## Development
 
 - Rails serves the JSON API and Vite builds the frontend.
