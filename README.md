@@ -1,0 +1,87 @@
+# Hestia
+
+Hestia is a self-hostable mutual aid workspace. A circle has a shared member list, aid board, calendar, and conversation. New activities use the same form and signup patterns across utilities. Link a menu to a cooking shift, a ride to an event, or any activity to another activity in the same circle.
+
+| Utility | What members can do |
+| --- | --- |
+| Meal trains | Set a delivery window and claim or release individual dates |
+| Events | Set capacity and RSVP |
+| Cooking shifts | Post a kitchen shift, list volunteer spots, and sign up |
+| Meal planning | Share menus, servings, and a recipe link from Mealie or another source |
+| Fundraising | Set a USD goal and add, update, or withdraw pledges |
+| Rides | Ask for a driver or offer passenger seats |
+| Messages | Post to the circle’s group conversation |
+
+## Run with Docker Compose
+
+Extract the source archive, open the project directory, and run:
+
+```sh
+docker compose up -d --build
+docker compose logs app
+```
+
+Open [http://localhost:8080](http://localhost:8080). Enter the first-run setup code shown in the server logs, pick a username and password, and name your first circle. In **Circle settings**, create an invitation for a member or co-organizer. Each link can be redeemed once within three days.
+
+For a remote deployment, set `APP_ORIGIN` to the exact HTTPS origin people will visit, such as `https://aid.example.org`. Keep the default loopback port binding and point a TLS reverse proxy on the same host at `127.0.0.1:8080`. If your proxy runs in a container, connect it to the app’s private network and forward to the app service on port 8080.
+
+```sh
+APP_ORIGIN=https://aid.example.org docker compose up -d --build
+```
+
+### Run directly
+
+Use Node.js 24 or newer. The server uses Node’s built-in SQLite and requires no npm dependencies.
+
+```sh
+npm start
+```
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `APP_ORIGIN` | `http://localhost:8080` | Canonical origin for invite links, session cookie security, and same-origin checks |
+| `PORT` | `8080` | HTTP port when starting Node directly |
+| `BIND_HOST` | `127.0.0.1` | HTTP listener address |
+| `DB_PATH` | `data/common-ground.sqlite` | SQLite file path |
+| `PLUGIN_DIR` | `plugins/` | Directory of utility manifests |
+| `BOOTSTRAP_TOKEN` | Random at first start | Supply a setup code of at least 24 characters through a local secret or environment variable |
+
+SQLite uses WAL. Back up the Compose volume while the app is stopped, or use SQLite’s online backup command against the live database. Store backups privately and test restoring a copy before migrating an instance.
+
+## Data and access
+
+- Accounts use a username, password, and display name. The app requires no email, phone number, or third-party identity.
+- The server checks circle membership for every circle read or write. Organizers manage membership and enabled utilities. Members can edit or delete their own activities and messages.
+- Passwords are salted and hashed with scrypt. Sessions and invites use random tokens whose hashes are stored in SQLite. Cookies are HTTP-only, same-site, and secure at an HTTPS origin. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+- Messages are visible to circle members and readable by the server operator. The app uses membership-based access for messages. It provides no end-to-end encryption.
+- Removing a member revokes access and releases their commitments. Their messages and activities stay in the circle until an organizer removes them. Fundraising displays aggregate pledges to the circle and each member’s own amount.
+- The app makes no analytics or tracking requests. Recipe URLs are optional outbound links and load only when clicked. Fundraising tracks pledges, and members arrange payment separately.
+
+This starter targets small circles on a single host. It has a group conversation per chat utility. Keep a copy of account credentials in a password manager. Email-based account recovery is unavailable.
+
+## Add a utility
+
+Copy [plugins/tool-library.example.json](plugins/tool-library.example.json) to `plugins/tool-library.json`. Restart the server, then enable **Tool library** from **Utility directory**. The same manifest can be copied to other installations.
+
+The manifest defines the fields and action shown in the utility. The platform supplies forms, server-side validation, circle-scoped storage, and links to the aid board and calendar. Plugins are declarative JSON and run through the host’s existing workflows.
+
+| Workflow | Fields required by the host | Behavior |
+| --- | --- | --- |
+| `list` | None | Shared records, with optional scheduling |
+| `signup` | `capacity` of type `number` | Capacity-limited signups |
+| `slots` | `date` and `endDate` of type `date` | One member per day in a window of up to 45 days |
+| `pledge` | `goal` of type `money` | Totals and per-member pledges in USD |
+| `chat` | Empty `fields` array | One group conversation per circle for this utility |
+
+Use a unique lowercase `id`, a `name`, a `singular` label, an `about` description, an `icon`, a `tone`, a `workflow`, and a `fields` array. Participation workflows also require an `action` label. Field types include `text`, `textarea`, `date`, `time`, `number`, `money`, `url`, and `choice`. A choice field has an `options` array of strings. Add a `date` field with that exact ID to make an activity appear on the calendar. A `time` field adds the local start time. The [manifest validator](web/common/plugins.mjs) lists the supported icons, colors, and field constraints.
+
+Each circle’s organizer controls which installed utilities are enabled. Disabling a utility hides its records and preserves them for re-enabling. Keep IDs and existing field meanings stable when updating a manifest.
+
+## Development
+
+```sh
+npm test
+npm run build:demo
+```
+
+The self-hosted server serves `web/` and connects the interface to SQLite. The static build in `dist/` uses sample data and keeps demo changes in the browser. Both modes use the same utility and signup logic.
