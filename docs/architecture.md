@@ -1,6 +1,6 @@
 # Architecture
 
-Hestia runs on Ruby on Rails with SQLite and a browser frontend built by Vite. Ruby was chosen primarily for readability. Contributors should be able to trace a request through its route, authorization checks, application logic, and database writes.
+Hestia runs on Ruby on Rails with SQLite by default or PostgreSQL, and a browser frontend built by Vite. Ruby was chosen primarily for readability. Contributors should be able to trace a request through its route, authorization checks, application logic, and database writes.
 
 ## Backend
 
@@ -8,7 +8,7 @@ Hestia runs on Ruby on Rails with SQLite and a browser frontend built by Vite. R
 - Request middleware checks the origin and size of write requests and requires a JSON object. Circle membership and organizer permissions control access to circle data and actions. [Request middleware](../app/services/request_boundary.rb)
 - The account and circle stores handle persistence. Workspace rules govern activities, commitments, and messages. [Account store](../app/services/account_store.rb) · [Circle store](../app/services/circle_store.rb) · [Workspace](../app/services/workspace.rb)
 - Hestia hashes passwords with scrypt and session and invitation tokens with SHA-256. Session cookies are HTTP-only and SameSite, with the Secure flag on HTTPS. [Security](../app/services/security.rb)
-- Hestia initializes the SQLite schema on startup. SQLite stores account, membership, session, and invitation records in tables and each circle’s workspace as JSON. Write transactions keep operations such as invitation redemption and capacity checks atomic. [Database](../app/services/database.rb) · [Schema](../db/schema.sql)
+- Hestia applies tracked, transactional schema migrations on startup. Both database backends store account, membership, session, and invitation records in tables and each circle’s workspace as JSON text. A small connection facade keeps parameter binding and result shapes consistent. SQLite immediate transactions and PostgreSQL transaction-scoped advisory locks serialize writes across processes, keeping invitation redemption, capacity checks, and JSON workspace updates atomic. Circle views read a consistent snapshot. [Database](../app/services/database.rb) · [SQLite schema](../db/schema.sql) · [PostgreSQL schema](../db/schema.postgresql.sql) · [Deployment, backups, and transfer](database.md)
 
 ## Frontend
 
@@ -22,7 +22,7 @@ The browser stores the account’s private key locally. The account holder can m
 
 Rails sees authentication and membership data, author and record identifiers, timestamps, enabled utilities, signup capacities and opaque slot assignments. Actual delivery dates are inside encrypted activity content. Pledge amounts are readable by Rails for server-calculated totals. Older records and the synthetic sample fixtures stay in their original format. [Issue #1](https://github.com/phoenixuprising/hestia/issues/1)
 
-Published listings use a separate SQLite table and a public identifier. The public API selects the public title, summary, date, and time from that table. It reads no fields from the private activity. Publication changes and activity deletion go through the circle’s authorization and write transaction. [Publication store](../app/services/publication_store.rb)
+Published listings use a separate database table and a public identifier. The public API selects the public title, summary, date, and time from that table. It reads no fields from the private activity. Publication changes and activity deletion go through the circle’s authorization and write transaction. [Publication store](../app/services/publication_store.rb)
 
 ## Runtime
 

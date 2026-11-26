@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { testDatabase } from "./support/database.mjs";
 import { todayIn } from "../web/common/domain.mjs";
 import { createMessageIdentity, decryptAccountProfile, decryptMessage, encryptAccountProfile, encryptMessage, importMessageIdentity } from "../web/message-encryption.mjs";
 import { acceptInvitation, decryptActivity, decryptCircleSettings, decryptMemberProfile, encryptActivity, encryptCircleSettings, encryptMemberProfile, makeInvitation, newActivityKey, unwrapActivityKey, wrapActivityKey } from "../web/activity-encryption.mjs";
@@ -26,6 +27,7 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   await new Promise(resolve => reservation.close(resolve));
   const origin = "http://127.0.0.1:" + port;
   let child;
+  let diagnostics = "";
   const stop = async () => {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
     const exited = once(child, "exit");
@@ -36,13 +38,15 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
     await stop();
     await rm(dir, { recursive: true, force: true });
   });
+  const database = await testDatabase(t, dir);
   const start = async () => {
     child = spawn("bundle", ["exec", "puma", "-C", "config/puma.rb"], {
-      env: { ...process.env, PORT: String(port), BIND_HOST: "127.0.0.1", APP_ORIGIN: origin,
-        DB_PATH: path.join(dir, "test.sqlite"), PLUGIN_DIR: dir, BOOTSTRAP_TOKEN: setupCode },
+      env: { ...database.env, PORT: String(port), BIND_HOST: "127.0.0.1", APP_ORIGIN: origin,
+        PLUGIN_DIR: dir, BOOTSTRAP_TOKEN: setupCode },
       stdio: ["ignore", "pipe", "pipe"]
     });
-    let diagnostics = "";
+    diagnostics = "";
+    child.stdout.on("data", data => { diagnostics += data; });
     child.stderr.on("data", data => { diagnostics += data; });
     await Promise.race([
       new Promise(resolve => child.stdout.on("data", data => {
@@ -68,7 +72,9 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
       method: "POST", headers: { ...headers, Origin: site, "Content-Type": "application/json" }, body: JSON.stringify(body)
     } : { headers };
     const res = await fetch(origin + "/api/" + route, options);
-    const data = await res.json();
+    const text = await res.text();
+    assert.ok(text, `${route}: empty HTTP ${res.status} response\n${diagnostics}`);
+    const data = JSON.parse(text);
     assert.equal(res.status, status, JSON.stringify(data));
     return { ...data, cookie: res.headers.get("set-cookie")?.split(";")[0] };
   }
@@ -105,7 +111,7 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   }
 
   const seed = handle => exec("bin/seed", [handle], {
-    env: { ...process.env, DB_PATH: path.join(dir, "test.sqlite") }
+    env: database.env
   });
   await assert.rejects(seed("missing-user"), /No account with that username/);
   assert.equal((await api("session", { cookie: owner })).circles.length, 1);
@@ -216,6 +222,15 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   assert.equal(revisedTrain.data.slots[0], takeDate.slot);
   assert.equal(revisedTrain.progress.slots[0].filled, true);
 
+  const race = await save("events", "One remaining place", { date: "2026-12-10", capacity: "1" });
+  const raceBody = JSON.stringify({ operation: "commitment.set", id: race.id, active: true });
+  const raceResponses = await Promise.all([owner, member].map(cookie => fetch(origin + "/api/" + base + "/change", {
+    method: "POST", headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" }, body: raceBody
+  })));
+  assert.deepEqual(raceResponses.map(res => res.status).sort(), [200, 409]);
+  for (const res of raceResponses) await res.json();
+  assert.equal((await api(base, { cookie: owner })).records.find(record => record.id === race.id).progress.count, 1);
+
   const plan = await save("meal-plans", "Soup for 20", { menu: "Soup", recipe: "https://mealie.example.org/recipes/soup" });
   const shift = await save("cooking", "Kitchen prep", { date: "2026-12-03", capacity: "1" }, { related: plan.id });
   const publishRoute = base + "/publish/" + shift.id;
@@ -287,7 +302,8 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   assert.equal(mine.body, undefined);
   await change({ operation: "record.remove", id: train.id }, member, 403);
   await stop();
-  const bytes = await readFile(path.join(dir, "test.sqlite"));
+  await database.snapshot(path.join(dir, "persisted.snapshot"));
+  const bytes = await readFile(path.join(dir, "persisted.snapshot"));
   assert.ok(!bytes.includes(clear));
   assert.ok(!bytes.includes("Soup for 20"));
   assert.ok(!bytes.includes("mealie.example.org"));

@@ -12,7 +12,7 @@ Hestia is a self-hostable mutual aid workspace. A circle has a shared member lis
 | Rides | Ask for a driver or offer passenger seats |
 | Messages | Post to the circle’s group conversation |
 
-Hestia uses Ruby on Rails for its SQLite-backed API and Vite to build the browser frontend. Readability is the primary reason for using Ruby. See the [architecture overview](docs/architecture.md).
+Hestia uses Ruby on Rails for its API, with SQLite by default or configurable PostgreSQL, and Vite to build the browser frontend. Readability is the primary reason for using Ruby. See the [architecture overview](docs/architecture.md).
 
 ## Run with Docker Compose
 
@@ -56,11 +56,16 @@ Open the app at `APP_ORIGIN`, which defaults to [http://localhost:8080](http://l
 | `APP_PORT` | `8080` | Host port published by Docker Compose |
 | `PORT` | `8080` | Puma HTTP port when running from source |
 | `BIND_HOST` | `127.0.0.1` | Puma listener address when running from source |
-| `DB_PATH` | `/data/common-ground.sqlite` with Compose, `data/common-ground.sqlite` from source | SQLite file path |
+| `DB_ADAPTER` | `sqlite3` | Database backend: `sqlite3` or `postgresql` |
+| `DB_PATH` | `/data/common-ground.sqlite` with Compose, `data/common-ground.sqlite` from source | SQLite file path; ignored by PostgreSQL |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` | `localhost`, `5432`, `hestia`, `hestia` | PostgreSQL connection settings |
+| `PGPASSWORD_FILE` | Unset | Read PostgreSQL password from a mounted private file; `PGPASSWORD` is an alternative, not an additional source |
+| `PGSSLMODE`, `PGSSLROOTCERT` | `verify-full`, unset | PostgreSQL TLS verification and optional trusted CA file |
+| `PGSCHEMA`, `DB_POOL` | `public`, `5` | Existing PostgreSQL schema and connection pool size |
 | `PLUGIN_DIR` | `plugins/` | Directory of utility manifests |
 | `BOOTSTRAP_TOKEN` | Random at first start | Supply a setup code of at least 24 characters through a local secret or environment variable |
 
-Docker Compose stores the database in the `circle-data` volume. Back up the volume while the app is stopped, or use SQLite’s online backup command against the live database. Store backups privately and test restoring a copy.
+Default Docker Compose stores SQLite in the persistent `circle-data` volume. PostgreSQL deployments can use the standalone [Compose example](compose.postgresql.yaml) or an existing database service. See [Database deployment and maintenance](docs/database.md) for secret-file setup, storage, migrations, backups/restores, and the supported offline export/import procedure for switching backends. Changing `DB_ADAPTER` alone does not transfer data. `DATABASE_URL` is deliberately unsupported so it cannot override the selected backend.
 
 ## Load sample data
 
@@ -76,7 +81,7 @@ With Docker Compose, run the seed command inside the app container.
 docker compose exec app bin/seed your-username
 ```
 
-If you set `DB_PATH` when starting the app from source, use the same value for the seed command. Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, and messages from the browser demo. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
+Use the same database backend and connection settings for the seed command as for the app (including `DB_PATH` for SQLite or the PostgreSQL settings). Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, and messages from the browser demo. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
 
 The command creates one sample circle per username. Rerunning it preserves the circle, including any edits and its original dates.
 
@@ -84,7 +89,7 @@ The command creates one sample circle per username. Rerunning it preserves the c
 
 - Accounts use a username, password, and display name. The app requires no email, phone number, or third-party identity.
 - The server checks circle membership for every circle read or write. Organizers manage membership and enabled utilities. Members can edit or delete their own activities and messages.
-- Passwords are salted and hashed with scrypt. Sessions and invites use random tokens whose hashes are stored in SQLite. Cookies are HTTP-only, same-site, and secure at an HTTPS origin. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+- Passwords are salted and hashed with scrypt. Sessions and invites use random tokens whose hashes are stored in the configured database. Cookies are HTTP-only, same-site, and secure at an HTTPS origin. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 - Browsers encrypt new chat messages, activity details, display names, and circle settings before sending them. The server can see usernames, membership, signup bookkeeping, pledge amounts, and message metadata.
 - Use **Back up encryption key** in a conversation and store the file privately. On another device, sign in and use **Unlock encryption** with that file. The key grants access to your encrypted content.
 - Removing a member revokes future access, rotates the circle key, cancels outstanding invitations, and releases the member’s commitments. Their messages and activities stay in the circle until an organizer removes them. Fundraising displays aggregate pledges to the circle and each member’s own amount.
@@ -123,4 +128,4 @@ npm test
 npm run build:demo
 ```
 
-The integration suite builds the Vite frontend and exercises the Rails API over HTTP. Rebuild with `npm run build` after editing the frontend or use `npm run build -- --watch` while Rails runs. The standalone build in `dist/` uses the shared sample fixtures and saves demo changes in the browser.
+The integration suite builds the Vite frontend and exercises the Rails API over HTTP. It defaults to isolated SQLite databases; [PostgreSQL test instructions](docs/database.md#test-both-engines) run the same suite against temporary schemas in a disposable test database. Rebuild with `npm run build` after editing the frontend or use `npm run build -- --watch` while Rails runs. The standalone build in `dist/` uses the shared sample fixtures and saves demo changes in the browser.

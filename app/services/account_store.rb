@@ -30,7 +30,7 @@ class AccountStore
     account["publicKey"] = AccountEncryption.new(@db).for_account(id)
     account["profile"] = ProfileStore.new(@db).account(id)
     circles = @db.execute(<<~SQL, [id])
-      SELECT circles.id, circles.name, circles.time_zone AS timeZone, members.role
+      SELECT circles.id, circles.name, circles.time_zone AS "timeZone", members.role
       FROM members JOIN circles ON circles.id=members.circle_id WHERE members.user_id=?
       ORDER BY circles.name
     SQL

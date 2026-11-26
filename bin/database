@@ -1,0 +1,20 @@
+#!/usr/bin/env ruby
+
+unless ARGV.length == 2 && %w[export import].include?(ARGV.first)
+  warn "Usage: bin/database <export|import> <private-json-file>"
+  exit 1
+end
+
+begin
+  require_relative "../config/application"
+  File.umask(0o077)
+  Rails.application.initialize!
+  Database.prepare!
+  DatabaseTransfer.public_send(ARGV.first, ARGV.last)
+  puts "Database #{ARGV.first} completed. Keep transfer files private."
+rescue Errno::EEXIST
+  abort "Export file already exists; choose a new private file."
+rescue StandardError => error
+  abort error.message if error.class.name == "DatabaseTransfer::Invalid"
+  abort "Database transfer failed (#{error.class.name}). No import was committed. Export files may be incomplete."
+end

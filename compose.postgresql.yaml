@@ -1,0 +1,57 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        HESTIA_BUILD_REVISION: ${HESTIA_BUILD_REVISION:-}
+        HESTIA_BUILD_REPOSITORY: ${HESTIA_BUILD_REPOSITORY:-}
+    restart: unless-stopped
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      DB_ADAPTER: postgresql
+      PGHOST: postgres
+      PGDATABASE: hestia
+      PGUSER: hestia
+      PGPASSWORD_FILE: /run/secrets/hestia_password
+      PGSSLMODE: disable
+    secrets:
+      - hestia_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    volumes:
+      - ./plugins:/app/plugins:ro
+    security_opt:
+      - no-new-privileges:true
+
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+    secrets:
+      - postgres_admin_password
+      - hestia_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgresql-init.sql:/docker-entrypoint-initdb.d/hestia.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  hestia_password:
+    file: ${HESTIA_POSTGRES_PASSWORD_FILE:?Set HESTIA_POSTGRES_PASSWORD_FILE to a private application password file outside this repository}
+  postgres_admin_password:
+    file: ${HESTIA_POSTGRES_ADMIN_PASSWORD_FILE:?Set HESTIA_POSTGRES_ADMIN_PASSWORD_FILE to a different private administrator password file outside this repository}
+
+volumes:
+  postgres-data:
