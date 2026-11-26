@@ -1,6 +1,6 @@
 module PluginCatalog
   TYPES = %w[text textarea date time number money url choice].freeze
-  WORKFLOWS = %w[list signup slots pledge chat].freeze
+  WORKFLOWS = %w[list signup slots pledge chat lending].freeze
   TONES = %w[peach mint gold sage lavender blue].freeze
   ICONS = %w[meal calendar pot notebook heart car message box hand leaf].freeze
   RESERVED = { "date" => "date", "endDate" => "date", "time" => "time",
@@ -17,7 +17,7 @@ module PluginCatalog
     end
     @plugins = (builtin + installed).each_with_index.map do |plugin, index|
       validate!(plugin)
-      plugin.merge("defaultEnabled" => index < builtin.size)
+      plugin.merge("defaultEnabled" => index < builtin.size && plugin.fetch("defaultEnabled", true))
     end
     @by_id = @plugins.index_by { |plugin| plugin.fetch("id") }
     raise ArgumentError, "Duplicate plugin ID." unless @by_id.size == @plugins.size
@@ -37,7 +37,7 @@ module PluginCatalog
     unless WORKFLOWS.include?(workflow) && TONES.include?(plugin["tone"]) && ICONS.include?(plugin["icon"])
       raise ArgumentError, "Unknown plugin workflow, color, or icon."
     end
-    if REQUIRED.key?(workflow) && !label?(plugin["action"], 40)
+    if (REQUIRED.key?(workflow) || workflow == "lending") && !label?(plugin["action"], 40)
       raise ArgumentError, "This workflow requires an action label."
     end
     fields = plugin["fields"]

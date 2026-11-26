@@ -55,8 +55,8 @@ export function activityForm(state, plugin, record) {
   const date = state.route.page === "calendar" ? state.day || circleToday(state) : "";
   return frame((record ? "Edit " : "New ") + plugin.singular.toLowerCase(),
     `<form data-form="activity" data-plugin="${esc(plugin.id)}" data-id="${esc(record?.id)}" class="form-stack">
-      <label class="field"><span>Title</span><input name="title" required maxlength="110" value="${esc(record?.title)}" autofocus></label>
-      <label class="field"><span>Details <small>Optional</small></span><textarea name="description" rows="3" maxlength="4000" placeholder="What should your circle know?">${esc(record?.description)}</textarea></label>
+      <label class="field"><span>${plugin.workflow === "lending" ? "Item name" : "Title"}</span><input name="title" required maxlength="110" value="${esc(record?.title)}" autofocus></label>
+      <label class="field"><span>${plugin.workflow === "lending" ? "Description" : "Details"} <small>Optional</small></span><textarea name="description" rows="3" maxlength="4000" placeholder="What should your circle know?">${esc(record?.description)}</textarea></label>
       <div class="form-grid">${plugin.fields.map(field => fieldInput(field, record ? record.data[field.id] : field.id === "date" ? date : undefined)).join("")}</div>
       ${related.length || invalidRelated ? `<label class="field"><span>Related activity <small>Optional</small></span>
         <span class="select-wrap"><select name="related"><option value="">No linked activity</option>
@@ -64,7 +64,7 @@ export function activityForm(state, plugin, record) {
           ${related.map(item => `<option value="${esc(item.id)}" ${item.id === record?.related ? "selected" : ""}>${esc(item.title)}</option>`).join("")}
         </select>${icon("chevron", 16)}</span>
       </label>` : ""}
-      ${finish(record ? "Save changes" : "Post activity")}
+      ${finish(record ? "Save changes" : plugin.workflow === "lending" ? "List item" : "Post activity")}
     </form>`, "Visible to members of " + state.circle.name + ".");
 }
 

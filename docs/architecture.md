@@ -24,6 +24,12 @@ Rails sees authentication and membership data, author and record identifiers, ti
 
 Published listings use a separate database table and a public identifier. The public API selects the public title, summary, date, and time from that table. It reads no fields from the private activity. Publication changes and activity deletion go through the circle’s authorization and write transaction. [Publication store](../app/services/publication_store.rb)
 
+## Item sharing
+
+The optional built-in Item sharing manifest uses the `lending` workflow. Item names, descriptions, and instructions use the existing browser-encrypted activity content; no new encryption format or plaintext private fields are introduced. Listing authors are the lenders, and only they can edit or remove their listings. The publication store rejects this workflow even for organizers. [Item-sharing rules](../app/services/item_sharing.rb) · [Manifest](../web/common/builtins.json)
+
+Active loans are an additive `loans` map in the existing workspace JSON, keyed by record ID. Existing workspaces without this field are read as having no loans; the map is added on the first checkout without rewriting or converting existing records. No SQL schema migration is needed. The API resolves both the circle membership and the listing inside `Database.write`, whose write transaction serializes the read/check/write of availability. There is no process-local lock. A loan has a random ID, borrower ID, and checkout timestamp. Return requires that specific loan ID and authorization as its lender or borrower. Returned entries are deleted rather than retained as history. Disabling a utility preserves the map; removing a borrower does not release a physical item automatically. Checkout also queries the lender's current membership inside the same write transaction. Removing a lender blocks new borrowing without discarding an active loan; a remaining borrower can return it, but no new organizer ownership or cleanup permission is introduced.
+
 ## Runtime
 
 Puma runs Rails. The Docker image builds assets with Node.js and copies them into the Ruby runtime image. When developing from source, Node.js runs Vite and the HTTP integration test suite. [Setup and configuration](../README.md#run-with-docker-compose)

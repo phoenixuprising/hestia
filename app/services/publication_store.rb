@@ -40,6 +40,8 @@ class PublicationStore
   end
 
   def publish(circle_id, record_id, plugin_id, input)
+    require!(PluginCatalog.find(plugin_id)&.fetch("workflow") != "lending", 403,
+      "Item-sharing listings stay within the circle and cannot be published.")
     require!((input.keys - %w[title summary date time]).empty?, 400, "Choose only public listing fields.")
     title = text(input["title"], 110, "Public title", required: true)
     summary = text(input["summary"], 1_000, "Public summary")

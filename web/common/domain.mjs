@@ -102,7 +102,7 @@ export function circleInfo(input) {
 export function newWorkspace(plugins) {
   return {
     enabled: plugins.filter(plugin => plugin.defaultEnabled).map(plugin => plugin.id),
-    records: [], commitments: [], messages: []
+    records: [], commitments: [], messages: [], loans: {}
   };
 }
 
@@ -118,7 +118,11 @@ function findRecord(workspace, plugins, id) {
   return [record, activePlugin(workspace, plugins, record.plugin)];
 }
 
-function summary(record, plugin, commitments, member) {
+function summary(record, plugin, commitments, member, workspace) {
+  if (plugin.workflow === "lending") {
+    const loan = workspace.loans?.[record.id] ?? null;
+    return { count: loan ? 1 : 0, total: 1, mine: loan?.borrower === member.id ? 1 : 0, loan };
+  }
   const own = commitments.filter(commitment => commitment.member === member.id);
   const canCoordinate = member.role === "organizer" || record.author === member.id;
   const count = commitments.length;
@@ -155,7 +159,7 @@ export function workspaceView(workspace, plugins, member, members) {
   return {
     plugins: plugins.map(plugin => ({ ...plugin, enabled: enabled.has(plugin.id) })),
     records: workspace.records.filter(record => enabled.has(record.plugin)).map(record => ({
-      ...record, progress: summary(record, enabled.get(record.plugin), byRecord.get(record.id) ?? [], member)
+      ...record, progress: summary(record, enabled.get(record.plugin), byRecord.get(record.id) ?? [], member, workspace)
     })),
     messages: workspace.messages.filter(message => enabled.has(message.plugin)),
     members
@@ -177,7 +181,8 @@ function saveRecord(workspace, plugins, member, input, clock) {
   const existing = input.id ? findRecord(workspace, plugins, input.id)[0] : null;
   if (existing) {
     assert(existing.plugin === plugin.id, 400, "An activity belongs to its original utility.");
-    assert(existing.author === member.id || member.role === "organizer", 403, "Only the author or an organizer can edit this activity.");
+    assert(existing.author === member.id || plugin.workflow !== "lending" && member.role === "organizer", 403,
+      plugin.workflow === "lending" ? "Only the lender can edit this listing." : "Only the author or an organizer can edit this activity.");
   } else {
     assert(workspace.records.length < 1500, 409, "The circle has reached its activity limit. Remove an older activity to make space.");
   }
@@ -210,11 +215,36 @@ function saveRecord(workspace, plugins, member, input, clock) {
 }
 
 function removeRecord(workspace, plugins, member, input) {
-  const [record] = findRecord(workspace, plugins, input.id);
-  assert(record.author === member.id || member.role === "organizer", 403, "Only the author or an organizer can remove this activity.");
+  const [record, plugin] = findRecord(workspace, plugins, input.id);
+  assert(record.author === member.id || plugin.workflow !== "lending" && member.role === "organizer", 403,
+    plugin.workflow === "lending" ? "Only the lender can remove this listing." : "Only the author or an organizer can remove this activity.");
+  assert(plugin.workflow !== "lending" || !workspace.loans?.[record.id], 409,
+    "Mark the item returned before removing its listing.");
   workspace.records = workspace.records.filter(item => item.id !== record.id);
   workspace.commitments = workspace.commitments.filter(item => item.record !== record.id);
   for (const item of workspace.records) if (item.related === record.id) item.related = "";
+}
+
+function changeLoan(workspace, plugins, member, input, clock, members) {
+  const [record, plugin] = findRecord(workspace, plugins, input.id);
+  assert(plugin.workflow === "lending", 400, "Choose an item-sharing listing.");
+  const current = workspace.loans?.[record.id];
+  if (input.operation === "loan.checkout") {
+    assert(Object.keys(input).sort().join(",") === "id,operation", 400, "Choose an item to borrow.");
+    assert(record.author !== member.id, 400, "You cannot borrow your own item.");
+    assert(members.some(candidate => candidate.id === record.author), 409,
+      "The lender is no longer a member of this circle. This item cannot be borrowed.");
+    assert(!current, 409, "This item is already checked out. Refresh to see its availability.");
+    const loan = { id: clock.id(), borrower: member.id, checkedOutAt: clock.now() };
+    (workspace.loans ??= {})[record.id] = loan;
+    return { loanId: loan.id };
+  }
+  assert(Object.keys(input).sort().join(",") === "id,loanId,operation", 400, "Choose the current loan to return.");
+  assert(current && current.id === input.loanId, 409,
+    "This loan is no longer active. Refresh to see the current availability.");
+  assert(record.author === member.id || current.borrower === member.id, 403,
+    "Only the lender or borrower can mark this item returned.");
+  delete workspace.loans[record.id];
 }
 
 function setCommitment(workspace, plugins, member, input, clock) {
@@ -275,11 +305,12 @@ function setPlugin(workspace, plugins, member, input) {
 
 const changes = new Map(Object.entries({
   "record.save": saveRecord, "record.remove": removeRecord, "commitment.set": setCommitment,
+  "loan.checkout": changeLoan, "loan.return": changeLoan,
   "message.send": sendMessage, "message.remove": removeMessage, "plugin.set": setPlugin
 }));
 
-export function changeWorkspace(workspace, plugins, member, input, clock) {
+export function changeWorkspace(workspace, plugins, member, input, clock, members = []) {
   const change = changes.get(input.operation);
   assert(change, 400, "Unknown workspace action.");
-  return change(workspace, plugins, member, input, clock) ?? {};
+  return change(workspace, plugins, member, input, clock, members) ?? {};
 }
