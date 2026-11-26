@@ -1,8 +1,8 @@
 require "net/http"
 require "timeout"
 
-def fetch(uri)
-  Net::HTTP.start(uri.host, uri.port, open_timeout: 2, read_timeout: 5) { |http| http.get(uri.request_uri) }
+def fetch(uri, method = Net::HTTP::Get)
+  Net::HTTP.start(uri.host, uri.port, open_timeout: 2, read_timeout: 5) { |http| http.request(method.new(uri.request_uri)) }
 end
 
 revision = ENV.fetch("EXPECTED_REVISION")
@@ -21,6 +21,27 @@ begin
     end
   end
   abort "Documentation landing page unavailable" unless response&.code == "200"
+  ["/docs", "/docs?value=a%2Fb&blank="].each do |route|
+    entry = URI("http://127.0.0.1:8080" + route)
+    final_uri = nil
+    [Net::HTTP::Get, Net::HTTP::Head].each do |method|
+      redirect = fetch(entry, method)
+      abort "Missing canonical directory redirect" unless redirect.code == "308"
+      final_uri = URI.join(entry, redirect.fetch("location"))
+      abort "Unsafe redirect target" unless final_uri.scheme == entry.scheme && final_uri.host == entry.host && final_uri.port == entry.port
+      abort "Wrong canonical directory or query" unless final_uri.path == "/docs/" && final_uri.query == entry.query
+    end
+    landing = fetch(final_uri)
+    abort "Canonical landing page unavailable" unless landing.code == "200"
+    ai_href = landing.body.match(/href="([^"]+)"[^>]*>AI usage<\/a>/)&.captures&.first
+    abort "Missing AI usage link" unless ai_href
+    ai = fetch(URI.join(final_uri, ai_href))
+    abort "Broken AI usage navigation" unless ai.code == "200" && ai.body.include?("<h1>How Hestia uses AI</h1>")
+    style = landing.body.match(/<link rel="stylesheet"[^>]*href="([^"]+)"/)&.captures&.first
+    abort "Missing canonical landing stylesheet" unless style
+    asset = fetch(URI.join(final_uri, style))
+    abort "Broken canonical landing stylesheet" unless asset.code == "200" && asset["content-type"].include?("text/css")
+  end
   %w[/docs/ /docs/index.html /docs/participants.html /docs/organizers.html /docs/operators.html /docs/ai.html].each do |route|
     uri = URI("http://127.0.0.1:8080" + route)
     page = fetch(uri)
@@ -39,7 +60,7 @@ begin
     page = fetch(URI("http://127.0.0.1:8080" + route))
     abort "Unexpected successful fallback for #{route}" unless page.code == "404"
   end
-  puts "PASS: public documentation/CSS return 200 without authentication; exact build SHA/footer on every page; unknown routes return 404"
+  puts "PASS: canonical GET/HEAD directory redirects preserve queries; AI/CSS navigation works from final URL; docs/version/404 checks passed"
 ensure
   Process.kill("TERM", pid)
   begin
