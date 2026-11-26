@@ -1,6 +1,8 @@
 # Hestia's Rails and Vite migration
 
-[Issue #8](https://github.com/phoenixuprising/hestia/issues/8) called for assessing a backend rewrite. Rails is the selected server framework and Vite builds the existing browser application. The goal is to move server routing, application boot, and request handling onto a maintained framework while keeping Hestia's current self-hosted workflow and browser interface.
+[Issue #8](https://github.com/phoenixuprising/hestia/issues/8) called for assessing a backend rewrite in Rust. Readability was the primary reason for choosing Ruby for the rewrite. The goal is for contributors to be able to read the server code and follow how it handles a request, from routing through application logic to data storage.
+
+Rails provides routing, application boot, and request handling, while Vite builds the existing browser application. The migration preserves Hestia's self-hosted workflow and browser interface.
 
 ## API and authentication
 
