@@ -1,6 +1,6 @@
 import { demo } from "./config.mjs";
 import { cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderWorkspace } from "./views.mjs";
-import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm } from "./dialogs.mjs";
+import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, profileForm } from "./dialogs.mjs";
 
 const app = document.querySelector("#app");
 const modal = document.querySelector("#modal");
@@ -225,6 +225,7 @@ function inviteCode(value) {
 const actions = {
   menu: toggleMenu,
   close: closeModal,
+  "edit-profile": () => { if (!demo && state.account) showModal(profileForm(state.account)); },
   new() {
     const plugin = state.route.page === "utility" ? pluginOf(state, state.route.id) : null;
     if (plugin?.enabled && plugin.workflow !== "chat") showModal(activityForm(state, plugin));
@@ -344,6 +345,16 @@ const forms = {
     if (mode === "register") state.inviteCode = "";
     state.authMode = "";
     await fillFromSession(result);
+  },
+  async profile(_form, values) {
+    const session = await request("/api/profile", { name: values.name });
+    const circleId = state.circle?.id;
+    state.account = session.account;
+    state.circles = session.circles;
+    if (circleId) state.circle = await request("/api/circles/" + encodeURIComponent(circleId));
+    closeModal();
+    render();
+    note("Profile updated.");
   },
   async activity(form, values) {
     const { plugin, id } = form.dataset;

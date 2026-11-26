@@ -74,6 +74,7 @@ function sidebar(state) {
     </nav>
     <div class="sidebar-footer">
       ${navLink("#/members", "Circle settings", "users", route.page === "members")}
+      ${demo ? "" : `<button class="nav-link profile-edit" data-action="edit-profile" type="button">${icon("users", 18)}<span>Edit profile</span></button>`}
       ${navLink("#/privacy", "Privacy", "lock", route.page === "privacy")}
       <div class="profile">
         ${avatar(account.name)}
@@ -494,6 +495,7 @@ export function renderAccount(state) {
     <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
     <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
     <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
+    <button class="btn btn-outline" data-action="edit-profile">Edit profile</button>
     <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
 
   const mode = state.authMode || (state.needsSetup ? "setup" : state.inviteCode ? "register" : "login");
