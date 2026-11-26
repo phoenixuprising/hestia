@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { preview } from "vite";
+import { testDatabase } from "./support/database.mjs";
+import { testServer, testFetch as get } from "./support/server.mjs";
+
+const exec = promisify(execFile);
+const root = fileURLToPath(new URL("..", import.meta.url));
+const pages = ["index", "participants", "organizers", "operators", "ai"];
+
+async function port() {
+  const reservation = createServer().listen(0, "127.0.0.1");
+  await once(reservation, "listening");
+  const { port } = reservation.address();
+  await new Promise(resolve => reservation.close(resolve));
+  return port;
+}
+
+function checkVersion(html) {
+  assert.equal((html.match(/class="build-version"/g) ?? []).length, 1);
+  const revision = html.match(/name="hestia-build-revision" content="([^"]+)"/)?.[1];
+  const repository = html.match(/name="hestia-build-repository" content="([^"]+)"/)?.[1];
+  if (revision && repository) {
+    assert.match(revision, /^[a-f0-9]{40}$/);
+    assert.ok(html.includes(`href="${repository}/commit/${revision}"`));
+    assert.ok(html.includes(`Version ${revision.slice(0, 7)}`));
+  } else {
+    assert.match(html, />Version unknown<\/footer>/);
+    assert.equal(revision, undefined);
+    assert.equal(repository, undefined);
+  }
+  return { revision, repository };
+}
+
+async function checkLinks(output) {
+  const home = await readFile(path.join(root, output, "index.html"), "utf8");
+  assert.match(home, /href="\.\/docs\/index.html">Documentation<\/a>/);
+  assert.match(home, /href="\.\/docs\/ai.html">AI usage<\/a>/);
+  checkVersion(home);
+  for (const name of pages) {
+    const html = await readFile(path.join(root, output, "docs", name + ".html"), "utf8");
+    const metadata = checkVersion(html);
+    assert.match(html, /<html lang="en">/);
+    assert.match(html, /name="viewport" content="width=device-width, initial-scale=1"/);
+    assert.match(html, /<main id="main" tabindex="-1">/);
+    assert.match(html, /class="skip" href="#main"/);
+    assert.match(html, /script-src 'none'/);
+    assert.match(html, /connect-src 'none'/);
+    assert.equal((html.match(/<h1>/g) ?? []).length, 1);
+    assert.doesNotMatch(html, /<script|<form|Opening Hestia|data-form="auth"/);
+    for (const [, href] of html.matchAll(/href="([^"]+)"/g)) {
+      const url = new URL(href, "https://fixture.example/docs/" + name + ".html");
+      if (url.origin === "https://fixture.example") {
+        const target = path.join(root, output, decodeURIComponent(url.pathname));
+        await access(target);
+        if (url.hash && !url.hash.startsWith("#/")) {
+          const targetHtml = await readFile(target, "utf8");
+          assert.ok(targetHtml.includes(`id="${url.hash.slice(1)}"`), `${name}: missing anchor ${href}`);
+        }
+      } else {
+        assert.equal(url.protocol, "https:");
+        assert.equal(url.hostname, "github.com");
+        const source = url.pathname.match(/^\/phoenixuprising\/hestia\/blob\/main\/(.+)$/)?.[1];
+        if (source) {
+          const text = await readFile(path.join(root, source), "utf8");
+          if (url.hash) {
+            const headings = [...text.matchAll(/^#+ (.+)$/gm)].map(([, heading]) => heading.toLowerCase()
+              .replace(/[^a-z0-9 -]/g, "").replaceAll(" ", "-"));
+            assert.ok(headings.includes(url.hash.slice(1)), `${name}: missing source heading ${href}`);
+          }
+        } else if (url.pathname.includes("/commit/")) {
+          assert.equal(url.href, `${metadata.repository}/commit/${metadata.revision}`);
+        } else assert.equal(url.pathname, "/phoenixuprising/hestia");
+      }
+    }
+  }
+}
+
+test("production documentation has semantic public HTML and working relative/deeper links", async () => {
+  await checkLinks("public");
+  const css = await readFile(path.join(root, "web/docs/docs.css"), "utf8");
+  assert.match(css, /max-width: 480px/);
+  assert.match(css, /flex-wrap: wrap/);
+  assert.match(css, /min-height: 44px/);
+  assert.match(css, /:focus-visible/);
+  const ai = await readFile(path.join(root, "public/docs/ai.html"), "utf8");
+  assert.match(ai, /Current runtime behavior/);
+  assert.match(ai, /bottom-right/);
+  assert.match(ai, /semi-transparent, repeated diagonal/);
+  assert.match(ai, /<strong>placeholder<\/strong>/);
+  assert.match(ai, /does not depict actual community members|does not depict actual|It does not depict actual/);
+  assert.doesNotMatch(ai, /are being brought|already been corrected|zero retention|never stored by|opt-in only/i);
+});
+
+test("Rails serves every documentation page without sign-in and rejects missing docs", { timeout: 30000 }, async t => {
+  await mkdir(path.join(root, "tmp"), { recursive: true });
+  const dir = await mkdtemp(path.join(root, "tmp", "public-docs-"));
+  let server;
+  t.after(async () => {
+    try { await server?.stop(); } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+  const database = await testDatabase(t, dir);
+  const selectedPort = await port();
+  const origin = "http://127.0.0.1:" + selectedPort;
+  server = testServer({
+    env: { ...database.env, PORT: String(selectedPort), BIND_HOST: "127.0.0.1", APP_ORIGIN: origin,
+      BOOTSTRAP_TOKEN: "synthetic-public-docs-bootstrap-code" }
+  });
+  await server.start();
+  for (const route of ["/docs/", ...pages.map(name => "/docs/" + name + ".html")]) {
+    const response = await get(origin + route, { redirect: "manual" });
+    assert.equal(response.status, 200, route);
+    assert.match(response.headers.get("content-type"), /text\/html/);
+    assert.equal(response.headers.get("set-cookie"), null);
+    const html = await response.text();
+    assert.match(html, /Hestia documentation/);
+    assert.doesNotMatch(html, /Opening Hestia|data-form="auth"/);
+  }
+  for (const route of ["/docs/missing.html", "/docs/missing/", "/docs/ai.js"]) {
+    const response = await get(origin + route);
+    assert.equal(response.status, 404, route);
+    await response.text();
+  }
+  const session = await get(origin + "/api/session").then(response => response.json());
+  assert.equal(session.account, null);
+  assert.equal(session.needsSetup, true);
+});
+
+test("standalone demo serves direct docs URLs, assets, and 404s without the app", { timeout: 30000 }, async t => {
+  await exec(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "build", "--mode", "demo"], {
+    cwd: root, timeout: 20000
+  });
+  await checkLinks("dist");
+  const selectedPort = await port();
+  const origin = "http://127.0.0.1:" + selectedPort;
+  const server = await preview({ mode: "demo", preview: { host: "127.0.0.1", port: selectedPort, strictPort: true } });
+  t.after(() => new Promise((resolve, reject) => {
+    const deadline = setTimeout(() => reject(new Error("Demo preview shutdown timed out.")), 3000);
+    server.httpServer.closeAllConnections();
+    server.httpServer.close(error => {
+      clearTimeout(deadline);
+      error ? reject(error) : resolve();
+    });
+  }));
+  for (const route of ["/docs/", ...pages.map(name => "/docs/" + name + ".html")]) {
+    const response = await get(origin + route, { redirect: "manual" });
+    assert.equal(response.status, 200, route);
+    const html = await response.text();
+    assert.match(html, /Hestia documentation/);
+    assert.doesNotMatch(html, /Opening Hestia|<script/);
+    const style = html.match(/<link rel="stylesheet"[^>]*href="([^"]+)"/)?.[1];
+    assert.ok(style);
+    const css = await get(new URL(style, origin + route));
+    assert.equal(css.status, 200, style);
+    assert.match(css.headers.get("content-type"), /text\/css/);
+    await css.text();
+  }
+  for (const route of ["/docs/missing.html", "/docs/missing/", "/docs/ai.js"]) {
+    const response = await get(origin + route);
+    assert.equal(response.status, 404, route);
+    await response.text();
+  }
+});
