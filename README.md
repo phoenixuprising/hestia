@@ -19,6 +19,8 @@ Hestia uses Ruby on Rails for its SQLite-backed API and Vite to build the browse
 Build and start the app from the project directory.
 
 ```sh
+HESTIA_BUILD_REVISION="$(git rev-parse HEAD)" \
+HESTIA_BUILD_REPOSITORY="$(git remote get-url origin)" \
 docker compose up -d --build
 docker compose logs app
 ```
@@ -28,7 +30,10 @@ Follow [first-run setup](#first-run-setup) using the code from `docker compose l
 For a remote deployment, set `APP_ORIGIN` to the exact HTTPS origin people will visit, such as `https://aid.example.org`. Keep the default loopback port binding and point a TLS reverse proxy on the same host at `127.0.0.1:8080`. If your proxy runs in a container, connect it to the app’s private network and forward to the app service on port 8080.
 
 ```sh
-APP_ORIGIN=https://aid.example.org docker compose up -d --build
+APP_ORIGIN=https://aid.example.org \
+HESTIA_BUILD_REVISION="$(git rev-parse HEAD)" \
+HESTIA_BUILD_REPOSITORY="$(git remote get-url origin)" \
+docker compose up -d --build
 ```
 
 ## Run from source
@@ -43,6 +48,22 @@ npm start
 ```
 
 Follow [first-run setup](#first-run-setup) using the code printed in the terminal.
+
+## Running version
+
+The footer shows the build's short commit SHA and links to that exact full commit on GitHub. Source builds (`npm run build` and `npm run build:demo`) read `HEAD` and the `origin` repository from the checkout at build time. They do not describe later working-tree edits. Rebuild after changing source or switching revisions.
+
+Container builds exclude `.git`, so pass `HESTIA_BUILD_REVISION` and `HESTIA_BUILD_REPOSITORY` as shown in the Compose commands above. A direct Docker build accepts the same names as `--build-arg` values. For a source archive or CI checkout without Git metadata, supply both variables when running the frontend build:
+
+```sh
+HESTIA_BUILD_REVISION=0123456789abcdef0123456789abcdef01234567 \
+HESTIA_BUILD_REPOSITORY=https://github.com/phoenixuprising/hestia \
+npm run build
+```
+
+Use the actual source commit, not the illustrative value above. The revision must be a full 40-character hexadecimal SHA. Repository origins must be credential-free `https://github.com/owner/repository` or `git@github.com:owner/repository` URLs; a `.git` suffix is removed and links always use HTTPS. Other hosts, credentials, query strings, fragments, and local paths are rejected. An explicit but incomplete or invalid pair does not fall back to the checkout.
+
+The validated revision and repository are baked into the static HTML, including the standalone demo. Missing or invalid metadata displays **Version unknown** without a commit link. The deployed app does not inspect Git, read build variables, or contact GitHub to determine its version. GitHub is opened only when someone clicks the commit link, without a referrer.
 
 ## First-run setup
 

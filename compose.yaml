@@ -1,6 +1,10 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        HESTIA_BUILD_REVISION: ${HESTIA_BUILD_REVISION:-}
+        HESTIA_BUILD_REPOSITORY: ${HESTIA_BUILD_REPOSITORY:-}
     restart: unless-stopped
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}

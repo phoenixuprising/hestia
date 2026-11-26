@@ -3,7 +3,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY vite.config.mjs ./
+COPY build ./build
 COPY web ./web
+ARG HESTIA_BUILD_REVISION
+ARG HESTIA_BUILD_REPOSITORY
 RUN npm run build
 
 FROM ruby:3.4.9-slim-bookworm AS gems
