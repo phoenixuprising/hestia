@@ -76,6 +76,33 @@ export function profileForm(account) {
   </form>`, "Your display name is shared with your circle members.");
 }
 
+export function publicationForm(record, publication) {
+  const publicLink = publication
+    ? `<p><a class="text-link" href="#/public-listing/${encodeURIComponent(publication.id)}">Open public listing</a></p>`
+    : "";
+  return frame(publication ? "Edit public listing" : "Publish listing",
+    `${publicLink}<form data-form="publication" data-id="${esc(record.id)}" class="form-stack">
+      <label class="field"><span>Public title</span><input name="title" value="${esc(publication?.title ?? record.title)}" required maxlength="110" autofocus></label>
+      <label class="field"><span>Public summary <small>Optional</small></span><textarea name="summary" maxlength="1000" rows="3">${esc(publication?.summary)}</textarea></label>
+      <div class="form-grid">
+        <label class="field"><span>Public date <small>Optional</small></span><input name="date" type="date" min="2000-01-01" max="2199-12-31" value="${esc(publication?.date)}"></label>
+        <label class="field"><span>Public time <small>Optional</small></span><input name="time" type="time" value="${esc(publication?.time)}"></label>
+      </div>
+      ${finish(publication ? "Update public listing" : "Publish to the public board")}
+    </form>`, "Anyone can read the information in this form. Private activity details stay in the circle.");
+}
+
+export function encryptionKeyForm(unlocked) {
+  return frame("Encryption key", unlocked ?
+    `<p>Keep a backup of this key so you can read encrypted messages and activities on another device. Store it privately. Anyone with a copy and access to your encrypted data can read it.</p>
+      <div class="dialog-actions"><button class="btn btn-outline" data-action="close">Close</button>
+      <button class="btn btn-primary" data-action="download-encryption-key">Download key</button></div>` :
+    `<form data-form="import-encryption-key" class="form-stack">
+      <label class="field"><span>Encryption key file</span><input name="key" type="file" accept=".json,application/json" required></label>
+      ${finish("Unlock encryption")}
+    </form>`, unlocked ? "" : "Use the key you downloaded on another device.");
+}
+
 export function circleForm(circle) {
   const initialZone = circle?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   return frame(circle ? "Edit circle details" : "Create a circle",
@@ -108,7 +135,7 @@ export function inviteLink(code) {
 
 export function acceptInvite(code) {
   return frame("Join a circle", `<form data-form="accept-invite" class="form-stack">
-    <label class="field"><span>Invite link or code</span><input name="code" autocomplete="off" value="${esc(code)}" required autofocus></label>
+    <label class="field"><span>Invite link</span><input name="code" autocomplete="off" value="${esc(code)}" required autofocus></label>
     ${finish("Join circle")}
   </form>`);
 }

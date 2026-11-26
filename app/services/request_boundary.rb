@@ -1,5 +1,6 @@
 class RequestBoundary
   MAX_JSON_BYTES = 32_768
+  MAX_ENCRYPTED_REQUEST_BYTES = 1_048_576
   HEADERS = {
     "x-content-type-options" => "nosniff",
     "x-robots-tag" => "noindex, nofollow",
@@ -37,11 +38,16 @@ class RequestBoundary
   def read_input(env)
     Validation.require!(env["HTTP_ORIGIN"] == Security.origin, 403, "Requests must come from this app's origin.")
     Validation.require!(/\Aapplication\/json(?:\s*;|\z)/i.match?(env["CONTENT_TYPE"].to_s), 415, "Expected a JSON request.")
-    Validation.require!(env["CONTENT_LENGTH"].to_i <= MAX_JSON_BYTES, 413, "This request is too large.")
+    large_request = env.fetch("PATH_INFO").match?(
+      %r{\A/api/(register|profile|accept-invite|circles/[^/]+/(send-message|save-activity|invite|remove-member/[^/]+))\z}
+    )
+    max_bytes = large_request ?
+      MAX_ENCRYPTED_REQUEST_BYTES : MAX_JSON_BYTES
+    Validation.require!(env["CONTENT_LENGTH"].to_i <= max_bytes, 413, "This request is too large.")
     stream = env.fetch("rack.input")
-    body = stream.read(MAX_JSON_BYTES + 1).to_s
+    body = stream.read(max_bytes + 1).to_s
     stream.rewind
-    Validation.require!(body.bytesize <= MAX_JSON_BYTES, 413, "This request is too large.")
+    Validation.require!(body.bytesize <= max_bytes, 413, "This request is too large.")
     input = JSON.parse(body)
     Validation.require!(input.is_a?(Hash), 400, "Expected a JSON object.")
     input

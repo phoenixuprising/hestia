@@ -1,6 +1,9 @@
 import { demo } from "./config.mjs";
-import { cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderWorkspace } from "./views.mjs";
-import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, profileForm } from "./dialogs.mjs";
+import { cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs";
+import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, encryptionKeyForm, inviteForm, inviteLink, pledgeForm, profileForm, publicationForm } from "./dialogs.mjs";
+import { dateSlots, textValue } from "./common/domain.mjs";
+import { createMessageIdentity, decryptAccountProfile, decryptMessage, encryptAccountProfile, encryptMessage, importMessageIdentity } from "./message-encryption.mjs";
+import { acceptInvitation, decryptActivity, decryptCircleSettings, decryptMemberProfile, encryptActivity, encryptCircleSettings, encryptMemberProfile, makeInvitation, newActivityKey, unwrapActivityKey, wrapActivityKey } from "./activity-encryption.mjs";
 
 const app = document.querySelector("#app");
 const modal = document.querySelector("#modal");
@@ -8,10 +11,13 @@ const toast = document.querySelector("#toast");
 const state = {
   account: null, circles: [], circle: null, needsSetup: false, authMode: "", inviteCode: "",
   route: { page: "overview", id: "" }, mode: "open", filter: "all", query: "",
-  month: "", day: ""
+  month: "", day: "", publicPage: null, messagesUnlocked: false
 };
 let working = false;
 let toastTimeout;
+let messageKey;
+const messageCache = new Map();
+const activityKeyCache = new Map();
 
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.has("invite")) {
@@ -30,7 +36,163 @@ async function request(path, input) {
     error.status = response.status;
     throw error;
   }
+  if (data.circle) await openCircle(data.circle);
+  else if (data.messages) await openCircle(data);
+  if (data.circles) await openCircleNames(data.circles);
+  if (data.account) await openAccountProfile(data.account);
   return data;
+}
+
+function keyStorage(id) {
+  return "hestia-encryption-key-v1:" + id;
+}
+
+function pendingKeyStorage(handle) {
+  return "hestia-pending-encryption-key-v1:" + handle.trim().toLowerCase();
+}
+
+function lockMessages() {
+  messageKey = undefined;
+  state.messagesUnlocked = false;
+  messageCache.clear();
+  activityKeyCache.clear();
+}
+
+async function activityKeys(circle) {
+  if (!messageKey) return {};
+  const entries = await Promise.all(Object.entries(circle.activityKeys).map(async ([epoch, wrapped]) => {
+    const fingerprint = JSON.stringify([circle.id, epoch, wrapped]);
+    if (!activityKeyCache.has(fingerprint)) {
+      activityKeyCache.set(fingerprint, unwrapActivityKey(circle.id, epoch, wrapped, messageKey)
+        .catch(() => undefined));
+    }
+    return [epoch, await activityKeyCache.get(fingerprint)];
+  }));
+  return Object.fromEntries(entries);
+}
+
+async function openCircle(circle) {
+  const keys = await activityKeys(circle);
+  await Promise.all([
+    openMessages(circle),
+    openCircleSettings(circle, keys),
+    ...circle.members.map(async member => {
+      const profile = member.encryptedProfile;
+      if (!profile) {
+        if (member.id === state.account?.id) member.name = state.account.name;
+        return;
+      }
+      const key = keys[profile.epoch];
+      if (!key) return;
+      try {
+        member.name = await decryptMemberProfile(circle.id, profile, circle.recipientKeys[member.id], key);
+      } catch {
+        // An unreadable profile keeps the server's generic label.
+      }
+    }),
+    ...circle.records.map(async record => {
+      if (!record.content) return;
+      const key = keys[record.content.epoch];
+      try {
+        const plugin = circle.plugins.find(candidate => candidate.id === record.plugin);
+        const data = key && await decryptActivity(circle.id, record, key, plugin);
+        if (!data) throw new Error("Activity key unavailable.");
+        record.title = data.title;
+        record.description = data.description;
+        record.data = { ...data.data, ...record.data };
+        if (Object.hasOwn(record.data, "goal")) record.progress.total = record.data.goal;
+        if (record.data.slots) {
+          const days = dateSlots(record.data.date, record.data.endDate);
+          if (days.length !== record.progress.slots.length ||
+              days.some((day, index) => data.slotMap?.[day] !== record.progress.slots[index].date)) {
+            throw new Error("Invalid delivery slots.");
+          }
+          record.slotMap = data.slotMap;
+          record.progress.slots = record.progress.slots.map((slot, index) => ({ ...slot, date: days[index] }));
+        }
+      } catch {
+        record.title = "Encrypted activity";
+        record.description = "Unlock encryption on this device to read this activity.";
+        record.locked = true;
+      }
+    })
+  ]);
+}
+
+async function openCircleSettings(circle, keys) {
+  const settings = circle.encryptedSettings;
+  const key = settings && keys[settings.epoch];
+  if (!key) return;
+  try {
+    Object.assign(circle, await decryptCircleSettings(circle.id, settings, key));
+  } catch {
+    // An unreadable encrypted name keeps the server's generic label.
+  }
+}
+
+async function openCircleNames(circles) {
+  await Promise.all(circles.map(async circle => {
+    if (circle.encryptedSettings) await openCircleSettings(circle, await activityKeys(circle));
+  }));
+  circles.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function openAccountProfile(account) {
+  if (!account.profile || !messageKey) return;
+  try {
+    account.name = await decryptAccountProfile(account.handle, account.profile, messageKey);
+  } catch {
+    // An unreadable profile keeps the server's generic label.
+  }
+}
+
+async function newCirclePayload(input, publicKey, displayName) {
+  if (!publicKey) throw new Error("Set up encryption before creating a circle.");
+  const id = crypto.randomUUID();
+  const key = await newActivityKey();
+  return {
+    id, key: await wrapActivityKey(id, 1, key, publicKey),
+    settings: await encryptCircleSettings(id, 1, input, key),
+    memberProfile: await encryptMemberProfile(id, 1, publicKey, displayName, key)
+  };
+}
+
+async function openMessages(circle) {
+  const key = messageKey;
+  await Promise.all(circle.messages.map(async message => {
+    if (!message.envelope) return;
+    if (!key || !message.envelope.key) {
+      message.body = message.envelope.key ? "Unlock encryption on this device to read this message." :
+        "This message was sent before your account had access.";
+      return;
+    }
+    const fingerprint = JSON.stringify([circle.id, message.id, message.plugin, message.author, message.envelope]);
+    if (!messageCache.has(fingerprint)) {
+      if (messageCache.size >= 4000) messageCache.delete(messageCache.keys().next().value);
+      messageCache.set(fingerprint, decryptMessage(circle.id, message, key).catch(() => "This message could not be decrypted."));
+    }
+    const body = await messageCache.get(fingerprint);
+    message.body = messageKey === key ? body : "";
+  }));
+}
+
+async function setUpMessageKey() {
+  if (demo || !state.account || messageKey) return;
+  const account = state.account;
+  const pending = pendingKeyStorage(account.handle);
+  const stored = localStorage.getItem(keyStorage(account.id)) || localStorage.getItem(pending);
+  const identity = stored ? JSON.parse(stored) : account.publicKey ? null : await createMessageIdentity();
+  if (!identity) return;
+
+  if (!account.publicKey) {
+    localStorage.setItem(keyStorage(account.id), JSON.stringify(identity));
+    const session = await request("/api/account-encryption-key", { publicKey: identity.publicKey });
+    applySession(session);
+  }
+  messageKey = await importMessageIdentity(identity.privateKey, state.account.publicKey);
+  localStorage.setItem(keyStorage(account.id), JSON.stringify(identity));
+  localStorage.removeItem(pending);
+  state.messagesUnlocked = true;
 }
 
 const selectedKey = "common-ground-circle";
@@ -52,6 +214,7 @@ function rememberedCircle() {
 }
 
 function applySession(session) {
+  if (state.account?.id !== session.account?.id) lockMessages();
   state.account = session.account;
   state.circles = session.circles;
   state.needsSetup = session.needsSetup;
@@ -67,6 +230,8 @@ function handleRoute() {
   const oldPage = state.route.page;
   const oldId = state.route.id;
   if (location.hash === "#main") return;
+  const publicRoute = !demo && ["public", "public-calendar", "public-listing"].includes(page);
+  state.publicPage = publicRoute ? { page, id, listings: [], next: null, loading: false, error: "" } : null;
   const valid = ["overview", "board", "calendar", "utility", "activity", "directory", "members", "privacy"].includes(page);
   state.route = { page: valid ? page : "overview", id };
   if (oldPage !== state.route.page || oldId !== id) {
@@ -75,7 +240,8 @@ function handleRoute() {
   }
   closeMenu();
   closeModal();
-  render();
+  if (publicRoute) loadPublicPage();
+  else render();
 }
 
 function navigate(path) {
@@ -88,8 +254,35 @@ function navigate(path) {
 }
 
 function render() {
-  app.innerHTML = state.circle ? renderWorkspace(state) : renderAccount(state);
+  app.innerHTML = state.publicPage ? renderPublic(state.publicPage, Boolean(state.account)) :
+    state.circle ? renderWorkspace(state) : renderAccount(state);
   scrollChat();
+}
+
+async function loadPublicPage() {
+  const page = state.publicPage;
+  if (!page || page.loading) return;
+  page.loading = true;
+  page.error = "";
+  render();
+  try {
+    const query = new URLSearchParams();
+    if (page.next) query.set("after", page.next);
+    if (page.page === "public-calendar") query.set("calendar", "1");
+    if (page.page === "public-listing") {
+      const listing = await request("/api/public-listings/" + encodeURIComponent(page.id));
+      page.listings = [listing];
+    } else {
+      const { listings, next } = await request("/api/public-listings?" + query);
+      page.listings.push(...listings);
+      page.next = next;
+    }
+  } catch (error) {
+    page.error = error.message;
+  } finally {
+    page.loading = false;
+    if (state.publicPage === page) render();
+  }
 }
 
 function scrollChat() {
@@ -138,6 +331,17 @@ function closeModal() {
 
 async function selectCircle(id, reset = true) {
   state.circle = id ? await request("/api/circles/" + encodeURIComponent(id)) : null;
+  if (!demo && state.circle?.role === "organizer" && !state.circle.activityEpoch && messageKey &&
+      Object.keys(state.circle.recipientKeys).length === 1) {
+    const key = await newActivityKey();
+    const wrapped = await wrapActivityKey(id, 1, key, state.account.publicKey);
+    try {
+      state.circle = (await request(pathFor("activity-key"), { key: wrapped })).circle;
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      state.circle = await request("/api/circles/" + encodeURIComponent(id));
+    }
+  }
   rememberCircle(id);
   state.filter = "all";
   state.month = "";
@@ -147,6 +351,14 @@ async function selectCircle(id, reset = true) {
 
 async function fillFromSession(session, initial = false) {
   applySession(session);
+  await setUpMessageKey().catch(() => {
+    lockMessages();
+    note("Chat encryption could not be unlocked on this device.", true);
+  });
+  if (!demo) {
+    await openCircleNames(state.circles);
+    if (state.account) await openAccountProfile(state.account);
+  }
   const fallback = state.circles.find(circle => circle.id === rememberedCircle()) ?? state.circles[0];
   await selectCircle(session.selectedCircle ?? fallback?.id, !initial);
   if (initial) handleRoute();
@@ -222,10 +434,38 @@ function inviteCode(value) {
   }
 }
 
+async function invitationGrants(invitation, publicKey, privateKey, name) {
+  const [code, secret] = invitation.split(".");
+  if (!code || !secret) throw new Error("Enter the full invitation link with its encryption key.");
+  const packet = await request("/api/invite-keys", { code });
+  try {
+    const keys = await acceptInvitation(packet, secret, publicKey);
+    const epoch = packet.epochs.at(-1);
+    const key = await unwrapActivityKey(packet.circleId, epoch, keys[epoch], privateKey);
+    const memberProfile = await encryptMemberProfile(packet.circleId, epoch, publicKey, name, key);
+    return { code, activityKeys: keys, memberProfile };
+  } catch {
+    throw new Error("The invitation’s encryption key could not be opened. Ask for a new link.");
+  }
+}
+
 const actions = {
   menu: toggleMenu,
   close: closeModal,
   "edit-profile": () => { if (!demo && state.account) showModal(profileForm(state.account)); },
+  "encryption-key": () => showModal(encryptionKeyForm(state.messagesUnlocked)),
+  "download-encryption-key"() {
+    run(() => {
+      const value = localStorage.getItem(keyStorage(state.account.id));
+      if (!value || !state.messagesUnlocked) throw new Error("Unlock encryption before downloading a key.");
+      const url = URL.createObjectURL(new Blob([value], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "hestia-encryption-key.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  },
   new() {
     const plugin = state.route.page === "utility" ? pluginOf(state, state.route.id) : null;
     if (plugin?.enabled && plugin.workflow !== "chat") showModal(activityForm(state, plugin));
@@ -246,7 +486,8 @@ const actions = {
   commit(button) {
     run(async () => {
       const { id, active, slot } = button.dataset;
-      await change("commitment.set", { id, active: active === "true", slot });
+      const record = recordOf(state, id);
+      await change("commitment.set", { id, active: active === "true", slot: record?.slotMap?.[slot] ?? slot });
       render();
       note(active === "true" ? "Signup saved." : "Commitment removed.");
     }, button);
@@ -283,6 +524,15 @@ const actions = {
   "remove-record"(button) {
     showModal(confirmRemoval("record", button.dataset.id, "Remove this activity?", "The activity and its signup or pledge history will be deleted from the circle.", "Remove activity"));
   },
+  publish(button) {
+    const record = recordOf(state, button.dataset.id);
+    if (record) showModal(publicationForm(record, state.circle.publications.find(item => item.recordId === record.id)));
+  },
+  unpublish(button) {
+    showModal(confirmRemoval("publication", button.dataset.id, "Unpublish this listing?",
+      "It will be removed from Hestia’s public pages. The activity stays in your circle.", "Unpublish listing"));
+  },
+  "more-public": loadPublicPage,
   "remove-message"(button) {
     showModal(confirmRemoval("message", button.dataset.id, "Remove this message?", "The message will be deleted from the conversation.", "Remove message"));
   },
@@ -319,6 +569,7 @@ const actions = {
   async logout(button) {
     await run(async () => {
       await request("/api/logout", {});
+      lockMessages();
       state.account = null;
       state.circles = [];
       state.circle = null;
@@ -337,9 +588,21 @@ const forms = {
   async auth(form, values) {
     const mode = form.dataset.mode;
     const data = { ...values, code: inviteCode(values.code ?? "") };
-    if (mode === "setup") {
-      data.name = values.name;
-      data.circleName = values.circleName;
+    if (mode === "register" || mode === "setup") {
+      const identity = await createMessageIdentity();
+      data.publicKey = identity.publicKey;
+      const name = textValue(data.name, 60, "Display name", true);
+      data.profile = await encryptAccountProfile(data.handle, name, identity.publicKey);
+      delete data.name;
+      if (mode === "register") {
+        const key = await importMessageIdentity(identity.privateKey, identity.publicKey);
+        Object.assign(data, await invitationGrants(data.code, identity.publicKey, key, name));
+      } else {
+        data.circle = await newCirclePayload({ name: data.circleName, timeZone: data.timeZone }, identity.publicKey, name);
+        delete data.circleName;
+        delete data.timeZone;
+      }
+      localStorage.setItem(pendingKeyStorage(data.handle), JSON.stringify(identity));
     }
     const result = await request("/api/" + mode, data);
     if (mode === "register") state.inviteCode = "";
@@ -347,7 +610,16 @@ const forms = {
     await fillFromSession(result);
   },
   async profile(_form, values) {
-    const session = await request("/api/profile", { name: values.name });
+    if (!messageKey) throw new Error("Unlock encryption on this device to edit your profile.");
+    const name = textValue(values.name, 60, "Display name", true);
+    const current = await request("/api/session");
+    const { handle, publicKey } = current.account;
+    const circles = Object.fromEntries(await Promise.all(current.circles.filter(circle => circle.activityEpoch).map(async circle => {
+      const key = (await activityKeys(circle))[circle.activityEpoch];
+      if (!key) throw new Error("A circle’s encryption key is unavailable. Reload and try again.");
+      return [circle.id, await encryptMemberProfile(circle.id, circle.activityEpoch, publicKey, name, key)];
+    })));
+    const session = await request("/api/profile", { circles, profile: await encryptAccountProfile(handle, name, publicKey) });
     const circleId = state.circle?.id;
     state.account = session.account;
     state.circles = session.circles;
@@ -359,15 +631,67 @@ const forms = {
   async activity(form, values) {
     const { plugin, id } = form.dataset;
     const data = Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith("f-")).map(([key, value]) => [key.slice(2), value]));
-    const result = await change("record.save", { id, plugin, title: values.title, description: values.description, related: values.related, data });
+    const input = { id, plugin, title: values.title, description: values.description, related: values.related, data };
+    let result;
+    if (demo) {
+      result = await change("record.save", input);
+    } else {
+      const circle = await request(pathFor());
+      const keys = await activityKeys(circle);
+      const key = keys[circle.activityEpoch];
+      if (!key) throw new Error("Unlock encryption on this device to save an activity.");
+      const payload = await encryptActivity(circle, pluginOf(state, plugin), input, key);
+      result = await request(pathFor("save-activity"), payload);
+      state.circle = result.circle;
+    }
     closeModal();
     navigate("activity/" + encodeURIComponent(result.id));
     note(id ? "Activity updated." : "Activity posted.");
   },
   async message(form, values) {
-    await change("message.send", { plugin: form.dataset.id, body: values.body });
+    if (demo) {
+      await change("message.send", { plugin: form.dataset.id, body: values.body });
+    } else {
+      if (!state.messagesUnlocked) throw new Error("Unlock encryption on this device to send messages.");
+      const circle = await request(pathFor());
+      const message = {
+        id: crypto.randomUUID(), plugin: form.dataset.id, author: state.account.id,
+        body: textValue(values.body, 2000, "Message", true)
+      };
+      const envelope = await encryptMessage(circle.id, message, circle.recipientKeys);
+      const result = await request(pathFor("send-message"), { id: message.id, plugin: message.plugin, envelope });
+      state.circle = result.circle;
+    }
     render();
     document.querySelector("#message-body")?.focus();
+  },
+  async "import-encryption-key"(_form, values) {
+    const file = values.key;
+    if (!file.size || file.size > 8192) throw new Error("Choose a Hestia encryption key file.");
+    let identity;
+    let key;
+    try {
+      identity = JSON.parse(await file.text());
+      key = await importMessageIdentity(identity.privateKey, state.account.publicKey);
+    } catch {
+      throw new Error("That file does not contain the encryption key for this account.");
+    }
+    localStorage.setItem(keyStorage(state.account.id), JSON.stringify({ publicKey: state.account.publicKey, privateKey: identity.privateKey }));
+    messageKey = key;
+    state.messagesUnlocked = true;
+    messageCache.clear();
+    activityKeyCache.clear();
+    applySession(await request("/api/session"));
+    if (state.circle) await selectCircle(state.circle.id, false);
+    closeModal();
+    render();
+    note("Chat encryption unlocked on this device.");
+  },
+  async publication(form, values) {
+    await circleSetting("publish/" + encodeURIComponent(form.dataset.id), values);
+    closeModal();
+    render();
+    note("Public listing saved.");
   },
   async pledge(form, values) {
     await change("commitment.set", { id: form.dataset.id, active: true, amount: values.amount });
@@ -376,25 +700,43 @@ const forms = {
     note("Pledge saved.");
   },
   async "create-circle"(_form, values) {
-    const result = await request("/api/circles", values);
+    if (!demo && !messageKey) throw new Error("Unlock encryption on this device to create a circle.");
+    const input = demo ? values : await newCirclePayload(values, state.account.publicKey, state.account.name);
+    const result = await request("/api/circles", input);
     closeModal();
     await fillFromSession(result);
     note("Circle created.");
   },
   async "edit-circle"(_form, values) {
-    const result = await circleSetting("settings", values);
+    let input = values;
+    if (!demo) {
+      const circle = await request(pathFor());
+      const keys = await activityKeys(circle);
+      const key = keys[circle.activityEpoch];
+      if (!key) throw new Error("Unlock encryption on this device to edit circle details.");
+      input = { settings: await encryptCircleSettings(circle.id, circle.activityEpoch, values, key) };
+    }
+    const result = await circleSetting("settings", input);
     applySession(result);
     closeModal();
     render();
     note("Circle updated.");
   },
   async invite(_form, values) {
-    const { code } = await circleSetting("invite", values);
+    const circle = await request(pathFor());
+    const keys = await activityKeys(circle);
+    if (!keys[circle.activityEpoch] || Object.values(keys).some(key => !key)) {
+      throw new Error("Unlock encryption on this device to invite a member.");
+    }
+    const { secret, ...invitation } = await makeInvitation(circle.id, keys);
+    const { code } = await circleSetting("invite", { ...values, ...invitation });
     render();
-    showModal(inviteLink(code));
+    showModal(inviteLink(code + "." + secret));
   },
   async "accept-invite"(_form, values) {
-    const result = await request("/api/accept-invite", { code: inviteCode(values.code) });
+    if (!messageKey) throw new Error("Unlock encryption on this device to join the circle.");
+    const input = await invitationGrants(inviteCode(values.code), state.account.publicKey, messageKey, state.account.name);
+    const result = await request("/api/accept-invite", input);
     state.inviteCode = "";
     closeModal();
     await fillFromSession(result);
@@ -403,11 +745,27 @@ const forms = {
   async remove(form) {
     const { kind, id } = form.dataset;
     if (kind === "record" || kind === "message") await change(kind + ".remove", { id });
-    else await circleSetting((kind === "member" ? "remove-member/" : "revoke-invite/") + encodeURIComponent(id), {});
+    else {
+      const action = { member: "remove-member", invite: "revoke-invite", publication: "unpublish" }[kind];
+      let input = {};
+      if (kind === "member") {
+        const circle = await request(pathFor());
+        if (circle.activityEpoch) {
+          if (!messageKey) throw new Error("Unlock encryption on this device to remove a member.");
+          const epoch = circle.activityEpoch + 1;
+          const key = await newActivityKey();
+          const recipients = Object.entries(circle.recipientKeys).filter(([memberId]) => memberId !== id);
+          const shares = Object.fromEntries(await Promise.all(recipients.map(async ([memberId, publicKey]) =>
+            [memberId, await wrapActivityKey(circle.id, epoch, key, publicKey)])));
+          input = { rotation: { previousEpoch: circle.activityEpoch, shares } };
+        }
+      }
+      await circleSetting(action + "/" + encodeURIComponent(id), input);
+    }
     closeModal();
     if (kind === "record") navigate("board");
     else render();
-    note(kind === "invite" ? "Invitation revoked." : "Removed from the circle.");
+    note({ invite: "Invitation revoked.", publication: "Listing unpublished." }[kind] ?? "Removed from the circle.");
   }
 };
 
@@ -455,7 +813,7 @@ modal.addEventListener("click", event => {
 window.addEventListener("hashchange", handleRoute);
 
 async function refreshChat() {
-  if (demo || working || !state.circle || document.hidden || state.route.page !== "utility" ||
+  if (demo || working || state.publicPage || !state.circle || document.hidden || state.route.page !== "utility" ||
       pluginOf(state, state.route.id)?.workflow !== "chat" || modal.open) return;
   const before = state.circle;
   try {

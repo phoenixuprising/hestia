@@ -85,17 +85,24 @@ The command creates one sample circle per username. Rerunning it preserves the c
 - Accounts use a username, password, and display name. The app requires no email, phone number, or third-party identity.
 - The server checks circle membership for every circle read or write. Organizers manage membership and enabled utilities. Members can edit or delete their own activities and messages.
 - Passwords are salted and hashed with scrypt. Sessions and invites use random tokens whose hashes are stored in SQLite. Cookies are HTTP-only, same-site, and secure at an HTTPS origin. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
-- Messages are visible to circle members and readable by the server operator. The app uses membership-based access for messages. It provides no end-to-end encryption.
-- Removing a member revokes access and releases their commitments. Their messages and activities stay in the circle until an organizer removes them. Fundraising displays aggregate pledges to the circle and each member’s own amount.
+- Browsers encrypt new chat messages, activity details, display names, and circle settings before sending them. The server can see usernames, membership, signup bookkeeping, pledge amounts, and message metadata.
+- Use **Back up encryption key** in a conversation and store the file privately. On another device, sign in and use **Unlock encryption** with that file. The key grants access to your encrypted content.
+- Removing a member revokes future access, rotates the circle key, cancels outstanding invitations, and releases the member’s commitments. Their messages and activities stay in the circle until an organizer removes them. Fundraising displays aggregate pledges to the circle and each member’s own amount.
 - The app makes no analytics or tracking requests. Recipe URLs are optional outbound links and load only when clicked. Fundraising tracks pledges, and members arrange payment separately.
 
 This starter targets small circles on a single host. It has a group conversation per chat utility. Keep a copy of account credentials in a password manager. Email-based account recovery is unavailable.
+
+### Publish an activity
+
+Organizers can open an activity, choose **Publish listing**, and enter a public title and optional summary, date, and time. Guests can open the public link or find the listing on the **Public board**. Dated listings also appear on the **Public calendar**.
+
+Edit the public copy separately from the circle activity. Unpublishing it removes it from Hestia’s public pages. Removing the activity or disabling its utility also removes the public copy.
 
 ## Add a utility
 
 Copy [plugins/tool-library.example.json](plugins/tool-library.example.json) to `plugins/tool-library.json`. Restart the server, then enable **Tool library** from **Utility directory**. The same manifest can be copied to other installations.
 
-The manifest defines the fields and action shown in the utility. The platform supplies forms, server-side validation, circle-scoped storage, and links to the aid board and calendar. Plugins are declarative JSON and run through the host’s existing workflows.
+The manifest defines the fields and action shown in the utility. The browser validates fields before encrypting private content. Rails authorizes writes and enforces signup rules. Plugins are declarative JSON and run through the host’s existing workflows.
 
 | Workflow | Fields required by the host | Behavior |
 | --- | --- | --- |
