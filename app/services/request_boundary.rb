@@ -14,6 +14,11 @@ class RequestBoundary
   end
 
   def call(env)
+    if %w[GET HEAD].include?(env["REQUEST_METHOD"]) && env["PATH_INFO"] == "/docs"
+      query = env.fetch("QUERY_STRING", "")
+      location = query.empty? ? "docs/" : "docs/?#{query}"
+      return with_headers([308, { "location" => location, "content-length" => "0", "cache-control" => "no-cache" }, []])
+    end
     if env.fetch("PATH_INFO").start_with?("/api/")
       if env["REQUEST_METHOD"] == "POST"
         env["hestia.input"] = read_input(env)
