@@ -1,0 +1,16 @@
+{
+  "id": "tool-library",
+  "name": "Tool library",
+  "singular": "Tool listing",
+  "icon": "box",
+  "tone": "sage",
+  "about": "Share tools with your circle and reserve available items.",
+  "workflow": "signup",
+  "action": "Reserve a tool",
+  "fields": [
+    { "id": "equipment", "type": "text", "label": "Equipment and condition", "required": true },
+    { "id": "date", "type": "date", "label": "Pickup date" },
+    { "id": "place", "type": "text", "label": "Pickup area" },
+    { "id": "capacity", "type": "number", "label": "Available items", "required": true, "initial": 1 }
+  ]
+}

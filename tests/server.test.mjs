@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+const setupCode = "test-only-configured-bootstrap";
+const password = "fixture password for tests only";
+const timeZone = "America/Denver";
+
+test("circle access, commitments, installed plugins, and persisted messages", { timeout: 20000 }, async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "common-ground-test-"));
+  await copyFile(new URL("../plugins/tool-library.example.json", import.meta.url), path.join(dir, "tool-library.json"));
+  const reservation = createServer().listen(0, "127.0.0.1");
+  await once(reservation, "listening");
+  const { port } = reservation.address();
+  await new Promise(resolve => reservation.close(resolve));
+  const origin = "http://127.0.0.1:" + port;
+  let child;
+  const stop = async () => {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, "exit");
+    child.kill();
+    await exited;
+  };
+  t.after(async () => {
+    await stop();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const start = async () => {
+    child = spawn(process.execPath, ["server/index.mjs"], {
+      env: { ...process.env, PORT: String(port), BIND_HOST: "127.0.0.1", APP_ORIGIN: origin,
+        DB_PATH: path.join(dir, "test.sqlite"), PLUGIN_DIR: dir, BOOTSTRAP_TOKEN: setupCode },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let diagnostics = "";
+    child.stderr.on("data", data => { diagnostics += data; });
+    await Promise.race([
+      new Promise(resolve => child.stdout.on("data", data => {
+        if (String(data).includes("listening at")) resolve();
+      })),
+      once(child, "exit").then(() => { throw new Error("Test server stopped: " + diagnostics); })
+    ]);
+  };
+  await start();
+
+  async function api(route, { body, cookie, status = 200, site = origin } = {}) {
+    const headers = cookie ? { Cookie: cookie } : {};
+    const options = body ? {
+      method: "POST", headers: { ...headers, Origin: site, "Content-Type": "application/json" }, body: JSON.stringify(body)
+    } : { headers };
+    const res = await fetch(origin + "/api/" + route, options);
+    const data = await res.json();
+    assert.equal(res.status, status, JSON.stringify(data));
+    return { ...data, cookie: res.headers.get("set-cookie")?.split(";")[0] };
+  }
+
+  assert.equal((await api("session")).needsSetup, true);
+  const ownerInput = { code: setupCode, handle: "rowan", name: "Rowan", password, circleName: "Neighborhood Circle", timeZone };
+  await api("setup", { body: { ...ownerInput, code: "wrong" }, status: 403 });
+  const setup = await api("setup", { body: ownerInput });
+  const owner = setup.cookie;
+  const base = "circles/" + setup.selectedCircle;
+  await api("setup", { body: ownerInput, status: 403 });
+  await api(base, { status: 401 });
+  await api(base + "/invite", { cookie: owner, body: { role: "member" }, site: "http://example.org", status: 403 });
+  const invite = await api(base + "/invite", { cookie: owner, body: { role: "member" } });
+  const register = { code: invite.code, handle: "mara", name: "Mara", password };
+  const joined = await api("register", { body: register });
+  const member = joined.cookie;
+  await api("register", { body: { ...register, handle: "another" }, status: 400 });
+  await api(base + "/invite", { cookie: member, body: { role: "member" }, status: 403 });
+
+  const other = await api("circles", { cookie: member, body: { name: "Another circle", timeZone } });
+  await api("circles/" + other.selectedCircle, { cookie: owner, status: 404 });
+  await api("circles/" + other.selectedCircle + "/change", { cookie: owner, body: { operation: "message.send" }, status: 404 });
+
+  const change = (body, cookie = owner, status = 200) => api(base + "/change", { body, cookie, status });
+  const save = (plugin, title, data, extra = {}) => change({ operation: "record.save", plugin, title, data, ...extra });
+  const train = await save("meal-trains", "Dinner delivery", { date: "2026-12-01", endDate: "2026-12-03" });
+  const takeDate = { operation: "commitment.set", id: train.id, active: true, slot: "2026-12-01" };
+  const doubleBooking = await Promise.all([
+    fetch(origin + "/api/" + base + "/change", { method: "POST", headers: { Cookie: owner, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(takeDate) }),
+    fetch(origin + "/api/" + base + "/change", { method: "POST", headers: { Cookie: member, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(takeDate) })
+  ]);
+  assert.deepEqual(doubleBooking.map(res => res.status).sort(), [200, 409]);
+  for (const res of doubleBooking) await res.json();
+
+  const plan = await save("meal-plans", "Soup for 20", { menu: "Soup", recipe: "https://mealie.example.org/recipes/soup" });
+  const shift = await save("cooking", "Kitchen prep", { date: "2026-12-03", capacity: "1" }, { related: plan.id });
+  const join = { operation: "commitment.set", id: shift.id, active: true };
+  await change(join, member);
+  await change(join, member);
+  await change(join, owner, 409);
+  const organizerView = await api(base, { cookie: owner });
+  assert.deepEqual(organizerView.records.find(record => record.id === shift.id).progress.participants, [joined.account.id]);
+  assert.equal(organizerView.records.find(record => record.id === shift.id).related, plan.id);
+  assert.equal((await api(base, { cookie: member })).records.find(record => record.id === shift.id).progress.participants, undefined);
+
+  const fund = await save("fundraising", "Coats", { goal: "350" });
+  const pledge = await change({ operation: "commitment.set", id: fund.id, active: true, amount: "50.25" }, member);
+  assert.equal(pledge.circle.records.find(record => record.id === fund.id).progress.mine, 5025);
+  const fundProgress = (await api(base, { cookie: owner })).records.find(record => record.id === fund.id).progress;
+  assert.equal(fundProgress.amount, 5025);
+  assert.equal(fundProgress.mine, 0);
+
+  const catalog = (await api(base, { cookie: owner })).plugins;
+  assert.equal(catalog.find(plugin => plugin.id === "tool-library").enabled, false);
+  const tool = { operation: "plugin.set", plugin: "tool-library", enabled: true };
+  await change(tool, member, 403);
+  await change(tool);
+  const tools = await save("tool-library", "Loan a drill", { equipment: "16 V driver", capacity: "1" });
+  assert.ok(tools.id);
+  const hidden = await change({ ...tool, enabled: false });
+  assert.ok(!hidden.circle.records.find(record => record.id === tools.id));
+  assert.ok((await change(tool)).circle.records.find(record => record.id === tools.id));
+
+  const post = { operation: "message.send", plugin: "messages", body: "A sample message for the circle." };
+  const sent = await change(post, member);
+  await change({ operation: "record.remove", id: train.id }, member, 403);
+  await stop();
+  await start();
+  assert.equal((await api(base, { cookie: owner })).messages.find(item => item.id === sent.id).body, post.body);
+  await api(base + "/remove-member/" + joined.account.id, { cookie: owner, body: {} });
+  await api(base, { cookie: member, status: 404 });
+  assert.equal((await api(base, { cookie: owner })).records.find(record => record.id === shift.id).progress.count, 0);
+  const login = await api("login", { body: { handle: "rowan", password } });
+  await api("logout", { cookie: login.cookie, body: {} });
+  await api(base, { cookie: login.cookie, status: 401 });
+});

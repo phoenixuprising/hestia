@@ -1,0 +1,519 @@
+import { demo } from "./config.mjs";
+import { addDays, safeLink, todayIn } from "./common/domain.mjs";
+import { actionLabel } from "./common/plugins.mjs";
+import { icon } from "./icons.mjs";
+
+const escapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+export const esc = value => String(value ?? "").replace(/[&<>"']/g, character => escapes[character]);
+export const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase();
+export const pluginOf = (state, id) => state.circle.plugins.find(plugin => plugin.id === id);
+export const recordOf = (state, id) => state.circle.records.find(record => record.id === id);
+export const circleToday = state => todayIn(state.circle.timeZone);
+const nameOf = (state, id) => state.circle.members.find(member => member.id === id)?.name ?? "Former member";
+const activityUrl = id => "#/activity/" + encodeURIComponent(id);
+const appUrl = id => "#/utility/" + encodeURIComponent(id);
+const dateOf = day => new Date(day + "T12:00:00Z");
+const dateFormat = (date, options) => new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(dateOf(date));
+const shortDate = date => dateFormat(date, { month: "short", day: "numeric" });
+const fullDate = date => dateFormat(date, { weekday: "long", month: "long", day: "numeric" });
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
+const amount = cents => usd.format(cents / 100);
+const timestamp = (time, zone) => new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone
+}).format(new Date(time));
+
+function hour(time) {
+  if (!time) return "";
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" })
+    .format(new Date("2000-01-01T" + time + ":00Z"));
+}
+
+function avatar(name, extra = "") {
+  return `<span class="avatar ${extra}" aria-hidden="true">${esc(initials(name))}</span>`;
+}
+
+export function brand() {
+  return `<a class="brand" href="#/overview">
+    <span class="brand-icon">${icon("sprout", 23)}</span>
+    <span>Hestia<small>Mutual aid workspace</small></span>
+  </a>`;
+}
+
+function navLink(href, title, glyph, active) {
+  return `<a class="nav-link${active ? " is-active" : ""}" href="${href}" ${active ? 'aria-current="page"' : ""}>
+    ${icon(glyph, 18)}<span>${esc(title)}</span>
+  </a>`;
+}
+
+function sidebar(state) {
+  const { circle, account, route, circles } = state;
+  const currentActivity = route.page === "activity" ? recordOf(state, route.id) : null;
+  const utilityId = currentActivity?.plugin ?? (route.page === "utility" ? route.id : "");
+  return `<aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
+    ${brand()}
+    <details class="circle-picker">
+      <summary aria-label="Switch circles" class="circle-summary">
+        ${avatar(circle.name, "circle-avatar")}
+        <span class="circle-label"><strong>${esc(circle.name)}</strong><small>${circle.members.length} ${circle.members.length === 1 ? "member" : "members"}</small></span>
+        ${icon("chevron", 15)}
+      </summary>
+      <div class="popover">
+        ${circles.map(item => `<button class="picker-option" data-action="switch-circle" data-id="${esc(item.id)}">${esc(item.name)}${item.id === circle.id ? icon("check", 16) : ""}</button>`).join("")}
+        <button class="picker-option" data-action="create-circle">${icon("plus", 16)} Create a circle</button>
+        ${demo ? "" : `<button class="picker-option" data-action="accept-invite">${icon("link", 16)} Join with an invite</button>`}
+      </div>
+    </details>
+    <nav class="nav-main" aria-label="Workspace and utilities">
+      <p class="nav-label">Workspace</p>
+      ${navLink("#/overview", "Overview", "home", route.page === "overview")}
+      ${navLink("#/board", "Aid board", "board", route.page === "board")}
+      ${navLink("#/calendar", "Calendar", "calendar", route.page === "calendar")}
+      <p class="nav-label util-label">Utilities</p>
+      ${circle.plugins.filter(plugin => plugin.enabled).map(plugin => navLink(appUrl(plugin.id), plugin.name, plugin.icon, utilityId === plugin.id)).join("")}
+      ${navLink("#/directory", "Utility directory", "grid", route.page === "directory")}
+    </nav>
+    <div class="sidebar-footer">
+      ${navLink("#/members", "Circle settings", "users", route.page === "members")}
+      ${navLink("#/privacy", "Privacy", "lock", route.page === "privacy")}
+      <div class="profile">
+        ${avatar(account.name)}
+        <span class="profile-label"><strong>${esc(account.name)}</strong><small>${circle.role === "organizer" ? "Organizer" : "Member"}</small></span>
+        ${demo ? "" : `<button class="icon-button" data-action="logout" aria-label="Sign out" title="Sign out">${icon("logout", 17)}</button>`}
+      </div>
+    </div>
+  </aside>`;
+}
+
+const pageNames = {
+  overview: "Overview", board: "Aid board", calendar: "Calendar", directory: "Utility directory",
+  members: "Circle settings", privacy: "Privacy", activity: "Activity"
+};
+
+function topbar(state) {
+  const { circle, route } = state;
+  const entry = route.page === "activity" ? recordOf(state, route.id) : null;
+  const plugin = pluginOf(state, entry?.plugin ?? route.id);
+  const name = plugin && ["activity", "utility"].includes(route.page) ? plugin.name : pageNames[route.page] ?? "Overview";
+  return `<header class="topbar">
+    <button class="icon-button menu-toggle" data-action="menu" aria-expanded="false" aria-controls="sidebar" aria-label="Open navigation">${icon("menu", 23)}</button>
+    <div class="breadcrumbs"><a href="#/overview">${esc(circle.name)}</a><span aria-hidden="true">/</span>${entry && plugin ? `<a class="current-crumb" href="${appUrl(plugin.id)}">${esc(name)}</a>` : `<strong>${esc(name)}</strong>`}</div>
+    <div class="top-actions">
+      ${demo ? '<a class="demo-tag" href="#/privacy">Demo workspace</a>' : ""}
+      ${circle.role === "organizer" ? `<button class="btn btn-outline invite-button" data-action="invite" aria-label="Invite">${icon("userPlus", 17)}<span>Invite</span></button>` : ""}
+      <button class="btn btn-primary" data-action="new" aria-label="New activity">${icon("plus", 19)}<span class="new-label">New activity</span></button>
+    </div>
+  </header>`;
+}
+
+function category(plugin) {
+  return `<span class="category tone-${esc(plugin.tone)}">
+    <span class="category-icon">${icon(plugin.icon, 17)}</span><span>${esc(plugin.singular)}</span>
+  </span>`;
+}
+
+function categoryIcon(plugin, size = 20) {
+  return `<span class="utility-icon tone-${esc(plugin.tone)}">${icon(plugin.icon, size)}</span>`;
+}
+
+function nextSlot(record, today, onlyOpen = false) {
+  return record.progress.slots?.find(slot => slot.date >= today && (!onlyOpen || !slot.filled))?.date ?? "";
+}
+
+function needsHelp(record, plugin, today) {
+  const progress = record.progress;
+  if (plugin.workflow === "slots") return Boolean(nextSlot(record, today, true));
+  if (record.data.date && record.data.date < today) return false;
+  if (plugin.workflow === "signup") return progress.count < progress.total;
+  return plugin.workflow === "pledge" && progress.amount < progress.total;
+}
+
+function progressText(record, plugin) {
+  const progress = record.progress;
+  if (plugin.workflow === "slots") return progress.count + " of " + progress.total + " meals covered";
+  if (plugin.workflow === "pledge") return amount(progress.amount) + " of " + amount(progress.total) + " pledged";
+  if (plugin.workflow === "signup") return progress.count + " of " + progress.total + " spots taken";
+  return "";
+}
+
+function progressBar(record, plugin) {
+  const progress = record.progress;
+  if (!progress.total || !["slots", "pledge", "signup"].includes(plugin.workflow)) return "";
+  const value = plugin.workflow === "pledge" ? progress.amount : progress.count;
+  return `<progress class="meter tone-${esc(plugin.tone)}" max="${progress.total}" value="${Math.min(value, progress.total)}" aria-label="${esc(progressText(record, plugin))}"></progress>`;
+}
+
+function concern(record, plugin, today) {
+  if (plugin.workflow === "slots") {
+    const remaining = record.progress.slots.filter(slot => slot.date >= today && !slot.filled).length;
+    if (remaining) return remaining + (remaining === 1 ? " meal needed" : " meals needed");
+    return record.progress.count === record.progress.total ? "Meals covered" : "No open dates";
+  }
+  if (plugin.workflow === "pledge") return record.progress.amount >= record.progress.total ? "Goal reached" : "Pledges open";
+  if (plugin.workflow === "signup") {
+    const remaining = record.progress.total - record.progress.count;
+    return remaining ? remaining + (remaining === 1 ? " spot open" : " spots open") : "Filled";
+  }
+  return "";
+}
+
+function card(state, record) {
+  const plugin = pluginOf(state, record.plugin);
+  const today = circleToday(state);
+  const when = nextSlot(record, today, true) || record.data.date;
+  const status = concern(record, plugin, today);
+  const blurb = record.description || record.data.menu || plugin.about;
+  return `<article class="aid-card">
+    <div class="card-top">
+      ${category(plugin)}
+      ${status ? `<span class="card-status">${esc(status)}</span>` : ""}
+    </div>
+    <h3><a href="${activityUrl(record.id)}">${esc(record.title)}</a></h3>
+    <p class="card-blurb">${esc(blurb)}</p>
+    <div class="card-footer">
+      <span class="card-date">${when ? icon("calendar", 15) + esc(shortDate(when)) + (record.data.time ? " · " + esc(hour(record.data.time)) : "") : esc(progressText(record, plugin))}</span>
+      ${record.progress.mine ? `<span class="card-joined">${icon("check", 15)}${plugin.workflow === "pledge" ? "Pledged" : "Signed up"}</span>` : ""}
+      <a class="card-link" href="${activityUrl(record.id)}">${plugin.workflow === "slots" ? "View dates" : needsHelp(record, plugin, today) ? esc(actionLabel(plugin, record)) : "View details"}</a>
+    </div>
+  </article>`;
+}
+
+export function cardGrid(state, records, emptyText = "There are no matching activities.") {
+  return records.length ? `<div class="card-grid">${records.map(record => card(state, record)).join("")}</div>` :
+    empty("board", emptyText);
+}
+
+function empty(glyph, title, detail = "", action = "") {
+  return `<div class="empty panel"><span class="empty-icon">${icon(glyph, 24)}</span><strong>${esc(title)}</strong>
+    ${detail ? `<p>${esc(detail)}</p>` : ""}${action}</div>`;
+}
+
+function schedule(state) {
+  return state.circle.records.flatMap(record => {
+    const dates = record.progress.slots?.map(slot => slot.date) ?? (record.data.date ? [record.data.date] : []);
+    return dates.map(date => ({ record, date, time: record.data.time || "" }));
+  }).sort((first, second) => (first.date + first.time).localeCompare(second.date + second.time));
+}
+
+function scheduleRow(state, item) {
+  const { date, record, time } = item;
+  const plugin = pluginOf(state, record.plugin);
+  const metadata = time ? hour(time) + " · " + plugin.singular : plugin.singular;
+  return `<li><a class="schedule-row" href="${activityUrl(record.id)}">
+    <time class="date-stamp" datetime="${esc(date)}"><span>${esc(dateFormat(date, { month: "short" }))}</span><strong>${Number(date.slice(-2))}</strong></time>
+    <span class="schedule-copy"><strong>${esc(record.title)}</strong><small>${esc(metadata)}</small></span>
+  </a></li>`;
+}
+
+function overview(state) {
+  const { circle, account } = state;
+  const today = circleToday(state);
+  const needs = circle.records.filter(record => needsHelp(record, pluginOf(state, record.plugin), today)).slice(0, 4);
+  const seen = new Set();
+  const coming = schedule(state).filter(item => {
+    if (item.date < today || seen.has(item.record.id)) return false;
+    seen.add(item.record.id);
+    return true;
+  }).slice(0, 3);
+  const lastMessage = circle.messages.at(-1);
+  const conversation = lastMessage ? pluginOf(state, lastMessage.plugin) : circle.plugins.find(plugin => plugin.enabled && plugin.workflow === "chat");
+  const firstName = account.name.trim().split(/\s+/)[0];
+  return `<section class="hero">
+    <div class="hero-content">
+      <h1>Welcome, ${esc(firstName)}.</h1>
+      <p>Find a way to help or ask your<br class="hero-break"> circle for support.</p>
+      <a class="btn btn-cream" href="#/board">${icon("board", 17)} Explore the aid board</a>
+    </div>
+  </section>
+  <div class="overview-grid">
+    <section class="needs" aria-labelledby="needs-heading">
+      <div class="section-heading"><h2 id="needs-heading">Needs a hand</h2><a class="text-link" href="#/board">View all activities</a></div>
+      ${needs.length ? cardGrid(state, needs) : empty("hand", "Everything is covered for now.", "Ask for support or offer help by starting an activity.", `<button class="btn btn-outline" data-action="new">${icon("plus", 17)} New activity</button>`)}
+    </section>
+    <aside class="overview-side">
+      <section aria-labelledby="coming-heading">
+        <div class="section-heading"><h2 id="coming-heading">Coming up</h2>${icon("calendar", 21)}</div>
+        <div class="panel coming-panel">
+          ${coming.length ? `<ol class="schedule-list">${coming.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Scheduled activities will appear here.</p>'}
+          <a class="panel-link" href="#/calendar">View calendar</a>
+        </div>
+      </section>
+      ${conversation ? `<section aria-label="Recent conversation" class="panel update-panel">
+        <div class="update-heading">${categoryIcon(conversation, 18)}<h3>Circle conversation</h3></div>
+        ${lastMessage ? `<p><strong>${esc(nameOf(state, lastMessage.author))}</strong> · ${esc(lastMessage.body)}</p>` : '<p>Start a conversation with your circle.</p>'}
+        <a class="text-link" href="${appUrl(conversation.id)}">Open messages</a>
+      </section>` : ""}
+    </aside>
+  </div>`;
+}
+
+export function pageHeading(title, detail, action = "", graphic = "") {
+  return `<div class="page-heading"><div class="heading-copy">${graphic}<div>
+    <h1>${esc(title)}</h1>${detail ? `<p>${esc(detail)}</p>` : ""}</div></div>${action}</div>`;
+}
+
+export function matchingRecords(state) {
+  const today = circleToday(state);
+  const pluginId = state.route.page === "utility" ? state.route.id : state.filter;
+  const query = state.query.trim().toLocaleLowerCase();
+  return state.circle.records.filter(record => {
+    if (pluginId !== "all" && record.plugin !== pluginId) return false;
+    const plugin = pluginOf(state, record.plugin);
+    if (state.route.page === "board" && state.mode === "open" && !needsHelp(record, plugin, today)) return false;
+    if (state.route.page === "board" && state.mode === "mine" && !record.progress.mine) return false;
+    const content = [record.title, record.description, plugin.name, ...Object.values(record.data)].join(" ");
+    return !query || content.toLocaleLowerCase().includes(query);
+  }).toReversed();
+}
+
+function filters(state, board = false) {
+  return `<div class="filters">
+    ${board ? `<div class="segmented" aria-label="Activity status">
+      ${[["open", "Open needs"], ["all", "All activities"], ["mine", "My signups"]].map(([mode, label]) => `<button data-action="board-mode" data-id="${mode}" aria-pressed="${mode === state.mode}">${label}</button>`).join("")}
+    </div>` : ""}
+    <div class="filter-fields">
+      <label class="search-field">${icon("search", 17)}<span class="sr-only">Search activities</span><input data-filter="query" type="search" value="${esc(state.query)}" placeholder="Search activities"></label>
+      ${board ? `<label class="select-wrap"><span class="sr-only">Filter by utility</span><select data-filter="plugin">
+        <option value="all">All utilities</option>
+        ${state.circle.plugins.filter(plugin => plugin.enabled && plugin.workflow !== "chat").map(plugin => `<option value="${esc(plugin.id)}" ${state.filter === plugin.id ? "selected" : ""}>${esc(plugin.name)}</option>`).join("")}
+      </select>${icon("chevron", 16)}</label>` : ""}
+    </div>
+  </div>`;
+}
+
+function board(state) {
+  return pageHeading("Aid board", "See where help is needed and keep track of your signups.") + filters(state, true) +
+    `<div id="activity-results">${cardGrid(state, matchingRecords(state))}</div>`;
+}
+
+function utility(state) {
+  const plugin = pluginOf(state, state.route.id);
+  if (!plugin?.enabled) return empty("grid", "This utility is unavailable.", "Check the utility directory to see what your circle uses.", '<a class="btn btn-outline" href="#/directory">Utility directory</a>');
+  if (plugin.workflow === "chat") return chat(state, plugin);
+  return pageHeading(plugin.name, plugin.about, "", categoryIcon(plugin, 25)) +
+    filters(state) + `<div id="activity-results">${cardGrid(state, matchingRecords(state), "No " + plugin.name.toLowerCase() + " to show.")}</div>`;
+}
+
+function calendar(state) {
+  const today = circleToday(state);
+  const month = state.month || today.slice(0, 7);
+  const selected = state.day || today;
+  const first = month + "-01";
+  const offset = (dateOf(first).getUTCDay() + 6) % 7;
+  const nextMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 1)).toISOString().slice(0, 10);
+  const lastDay = Number(addDays(nextMonth, -1).slice(-2));
+  const cells = Math.ceil((offset + lastDay) / 7) * 7;
+  const days = Array.from({ length: cells }, (_, index) => addDays(first, index - offset));
+  const byDate = new Map();
+  for (const item of schedule(state)) {
+    if (!byDate.has(item.date)) byDate.set(item.date, []);
+    byDate.get(item.date).push(item);
+  }
+  const events = byDate.get(selected) ?? [];
+  return pageHeading("Calendar", "Upcoming activities in " + state.circle.timeZone.replaceAll("_", " ") + ".") +
+    `<div class="calendar-layout">
+      <section class="panel calendar-panel" aria-label="Month calendar">
+        <div class="calendar-head"><h2>${esc(dateFormat(first, { month: "long", year: "numeric" }))}</h2>
+          <div class="calendar-buttons">
+            <button class="btn btn-outline" data-action="calendar-today">Today</button>
+            <button class="icon-button bordered" data-action="calendar-prev" aria-label="Previous month">${icon("left", 20)}</button>
+            <button class="icon-button bordered" data-action="calendar-next" aria-label="Next month">${icon("right", 20)}</button>
+          </div>
+        </div>
+        <div class="calendar-grid">
+          ${[...Array(7)].map((_, i) => `<span class="weekday">${esc(dateFormat(days[i], { weekday: "short" }))}</span>`).join("")}
+          ${days.map(date => {
+            const items = byDate.get(date) ?? [];
+            return `<button class="day${date.startsWith(month) ? "" : " outside"}${date === today ? " today" : ""}" data-action="select-day" data-id="${date}" aria-pressed="${date === selected}" aria-label="${esc(fullDate(date))}, ${items.length} ${items.length === 1 ? "activity" : "activities"}">
+              <span class="day-number">${Number(date.slice(-2))}</span>
+              ${items.slice(0, 2).map(item => `<span class="day-event tone-${esc(pluginOf(state, item.record.plugin).tone)}">${esc(item.record.title)}</span>`).join("")}
+              ${items.length > 2 ? `<span class="more-events">+${items.length - 2} more</span>` : ""}
+            </button>`;
+          }).join("")}
+        </div>
+      </section>
+      <section class="panel day-panel"><h2>${esc(fullDate(selected))}</h2>
+        ${events.length ? `<ol class="schedule-list">${events.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Nothing scheduled.</p>'}
+      </section>
+    </div>`;
+}
+
+function commitmentPanel(state, record, plugin) {
+  const progress = record.progress;
+  const today = circleToday(state);
+  if (plugin.workflow === "slots") {
+    return `<section class="panel detail-panel">
+      <h2>Delivery dates</h2><p class="quiet">${esc(progressText(record, plugin))}</p>${progressBar(record, plugin)}
+      <ul class="slot-list">${progress.slots.map(slot => `<li class="list-row">
+        <div><strong>${esc(fullDate(slot.date))}</strong>${record.data.time ? `<small>${esc(hour(record.data.time))}</small>` : ""}</div>
+        ${slot.mine ? `<button class="btn btn-outline" data-action="commit" data-id="${esc(record.id)}" data-slot="${slot.date}" data-active="false">Release my slot</button>` :
+          slot.filled ? `<span class="card-joined">${icon("check", 16)} ${slot.assignee ? esc(nameOf(state, slot.assignee)) : "Covered"}</span>` :
+          slot.date < today ? '<span class="quiet">Past date</span>' :
+          `<button class="btn btn-sage" data-action="commit" data-id="${esc(record.id)}" data-slot="${slot.date}" data-active="true">Take this date</button>`}
+      </li>`).join("")}</ul>
+    </section>`;
+  }
+  if (plugin.workflow === "signup" || plugin.workflow === "pledge") {
+    const pledge = plugin.workflow === "pledge";
+    const open = pledge || (!record.data.date || record.data.date >= today) && progress.count < progress.total;
+    return `<section class="panel detail-panel">
+      <h2>${pledge ? "Fundraising progress" : "Signups"}</h2>
+      <p class="quiet">${esc(progressText(record, plugin))}</p>${progressBar(record, plugin)}
+      ${pledge ? '<p class="detail-note">Pledges record promised contributions in USD. Arrange payment with the organizer.</p>' : ""}
+      ${progress.mine ? `<p class="card-joined">${icon("check", 17)}${pledge ? "Your pledge is " + amount(progress.mine) : "You’re signed up"}</p>` : ""}
+      ${progress.participants?.length ? `<ul class="participant-list" aria-label="Signed up members">${progress.participants.map(id => `<li>${esc(nameOf(state, id))}</li>`).join("")}</ul>` : ""}
+      <div class="button-row">
+        ${pledge ? `<button class="btn btn-primary" data-action="pledge" data-id="${esc(record.id)}">${progress.mine ? "Update pledge" : "Make a pledge"}</button>` :
+          open && !progress.mine ? `<button class="btn btn-primary" data-action="commit" data-id="${esc(record.id)}" data-active="true">${esc(actionLabel(plugin, record))}</button>` : ""}
+        ${progress.mine ? `<button class="btn btn-outline" data-action="commit" data-id="${esc(record.id)}" data-active="false">${pledge ? "Withdraw pledge" : "Cancel my signup"}</button>` : ""}
+      </div>
+    </section>`;
+  }
+  return "";
+}
+
+function detail(state) {
+  const record = recordOf(state, state.route.id);
+  if (!record) return empty("board", "This activity is unavailable.", "", '<a class="btn btn-outline" href="#/board">Return to the aid board</a>');
+  const plugin = pluginOf(state, record.plugin);
+  const canEdit = state.circle.role === "organizer" || record.author === state.account.id;
+  const related = state.circle.records.filter(item => item.id === record.related || item.related === record.id);
+  const fields = plugin.fields.filter(field => record.data[field.id] && !["capacity", "goal"].includes(field.id));
+  const isTwoColumns = plugin.workflow !== "list";
+  return `<div class="detail-crumb"><a class="text-link" href="${appUrl(plugin.id)}">${esc(plugin.name)}</a><span>/</span><span>Activity details</span></div>
+    <div class="detail-title">
+      <div>${category(plugin)}<h1>${esc(record.title)}</h1><p class="quiet">Posted by ${esc(nameOf(state, record.author))}</p></div>
+      ${canEdit ? `<div class="button-row"><button class="btn btn-outline" data-action="edit" data-id="${esc(record.id)}">Edit activity</button>
+      <button class="icon-button bordered" data-action="remove-record" data-id="${esc(record.id)}" aria-label="Remove activity">${icon("trash", 18)}</button></div>` : ""}
+    </div>
+    <div class="detail-layout${isTwoColumns ? "" : " detail-single"}">
+      <div>
+        <section class="panel detail-panel">
+          <h2>Details</h2>
+          ${record.description ? `<p class="preserve">${esc(record.description)}</p>` : ""}
+          ${fields.length ? `<dl class="activity-fields">${fields.map(field => {
+            const value = record.data[field.id];
+            const label = field.type === "date" ? fullDate(value) : field.type === "time" ? hour(value) : field.type === "money" ? amount(value) : value;
+            const url = field.type === "url" ? safeLink(value) : "";
+            return `<div><dt>${esc(field.label)}</dt><dd>${url ? `<a class="text-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${icon("link", 15)}${esc(new URL(url).host)}</a>` : esc(label)}</dd></div>`;
+          }).join("")}</dl>` : ""}
+          ${!record.description && !fields.length ? '<p class="quiet">No details were added.</p>' : ""}
+        </section>
+        ${related.length ? `<section class="panel detail-panel related"><h2>Related activities</h2>${related.map(item => `<a class="related-row" href="${activityUrl(item.id)}">${categoryIcon(pluginOf(state, item.plugin), 17)}${esc(item.title)}</a>`).join("")}</section>` : ""}
+      </div>
+      ${commitmentPanel(state, record, plugin)}
+    </div>`;
+}
+
+export function chatLog(state, plugin) {
+  const messages = state.circle.messages.filter(message => message.plugin === plugin.id);
+  return messages.length ? messages.map(message => {
+    const name = nameOf(state, message.author);
+    const own = message.author === state.account.id;
+    const canRemove = own || state.circle.role === "organizer";
+    return `<article class="message${own ? " own-message" : ""}">
+      ${avatar(name)}
+      <div class="message-content"><div class="message-by"><strong>${esc(name)}${own ? " (you)" : ""}</strong>
+        <time datetime="${esc(message.createdAt)}">${esc(timestamp(message.createdAt, state.circle.timeZone))}</time>
+        ${canRemove ? `<button class="icon-button delete-message" data-action="remove-message" data-id="${esc(message.id)}" aria-label="Remove message from ${esc(name)}">${icon("trash", 15)}</button>` : ""}
+      </div><p class="preserve">${esc(message.body)}</p></div>
+    </article>`;
+  }).join("") : '<p class="quiet chat-empty">No messages yet. Start the conversation below.</p>';
+}
+
+function chat(state, plugin) {
+  return pageHeading(plugin.name, "A group conversation for " + state.circle.name + ".", "", categoryIcon(plugin, 25)) +
+    `<section class="panel chat-panel">
+      <div class="chat-log" id="chat-log" aria-label="Conversation history">${chatLog(state, plugin)}</div>
+      <form data-form="message" data-id="${esc(plugin.id)}" class="chat-compose">
+        <label class="sr-only" for="message-body">Message</label>
+        <textarea id="message-body" name="body" rows="2" maxlength="2000" required placeholder="Write to your circle"></textarea>
+        <button class="btn btn-primary" type="submit">${icon("send", 17)} Send</button>
+        <p class="form-error" role="alert" hidden></p>
+      </form>
+    </section>`;
+}
+
+function directory(state) {
+  const organizer = state.circle.role === "organizer";
+  return pageHeading("Utility directory", "Choose the tools your circle uses on its board and calendar.") +
+    `<div class="card-grid directory-grid">${state.circle.plugins.map(plugin => `<article class="panel utility-card">
+      ${categoryIcon(plugin, 24)}<h2>${esc(plugin.name)}</h2><p>${esc(plugin.about)}</p>
+      <div class="utility-footer">
+        ${plugin.enabled ? `<a class="text-link" href="${appUrl(plugin.id)}">Open utility</a>` : '<span class="quiet">Disabled</span>'}
+        ${organizer ? `<button class="switch" type="button" role="switch" aria-checked="${plugin.enabled}" aria-label="${esc(plugin.name)}" data-action="toggle-plugin" data-id="${esc(plugin.id)}"><span></span></button>` : ""}
+      </div>
+    </article>`).join("")}</div>`;
+}
+
+function members(state) {
+  const { circle, account } = state;
+  const organizer = circle.role === "organizer";
+  return pageHeading("Circle settings", "Manage access to " + circle.name + ".") +
+    `<div class="settings-grid">
+      <section class="panel detail-panel"><div class="section-heading"><h2>Members</h2>
+        ${organizer ? `<button class="btn btn-outline" data-action="invite">${icon("userPlus", 17)} Invite</button>` : ""}
+      </div>
+      <ul class="member-list">${circle.members.map(member => `<li class="list-row">
+        ${avatar(member.name)}<div class="member-info"><strong>${esc(member.name)}${member.id === account.id ? " (you)" : ""}</strong><small>${member.role === "organizer" ? "Organizer" : "Member"}</small></div>
+        ${organizer && !demo && account.id !== member.id ? `<button class="btn btn-outline" data-action="remove-member" data-id="${esc(member.id)}">Remove</button>` : ""}
+      </li>`).join("")}</ul></section>
+      <div>
+        <section class="panel detail-panel"><div class="section-heading"><h2>Circle details</h2>
+          ${organizer ? '<button class="btn btn-outline" data-action="edit-circle">Edit</button>' : ""}
+        </div><dl class="activity-fields"><div><dt>Name</dt><dd>${esc(circle.name)}</dd></div><div><dt>Time zone</dt><dd>${esc(circle.timeZone)}</dd></div></dl></section>
+        ${organizer && !demo ? `<section class="panel detail-panel related"><h2>Unused invitations</h2>
+          ${circle.invites.length ? `<ul class="member-list">${circle.invites.map(item => `<li class="list-row"><div>
+            <strong>${item.role === "organizer" ? "Organizer" : "Member"}</strong><small>Expires ${esc(timestamp(item.expiresAt, circle.timeZone))}</small></div>
+            <button class="btn btn-outline" data-action="revoke-invite" data-id="${esc(item.id)}">Revoke</button>
+          </li>`).join("")}</ul>` : '<p class="quiet">There are no unused invitations.</p>'}
+        </section>` : ""}
+      </div>
+    </div>`;
+}
+
+function privacy() {
+  return pageHeading("Privacy", demo ? "This private demo uses sample data." : "Your circle is invitation-only.") +
+    `<div class="privacy-stack">
+      ${demo ? `<section class="panel detail-panel"><h2>Browser-only demo</h2><p>Demo changes are stored in this browser. Use sample details as you explore. A self-hosted instance enables real accounts, invitations, and group messages.</p></section>` : ""}
+      <section class="panel detail-panel"><h2>Access</h2><p>Organizers create single-use invitations. Members sign in with a username and password and choose the display name shown to the circle. Activities and messages are visible to members of that circle.</p></section>
+      <section class="panel detail-panel"><h2>Data on your server</h2><p>Your self-hosted instance stores records and group messages in its SQLite database. The server operator can read that database. Messages use membership-based access and do not have end-to-end encryption.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
+    </div>`;
+}
+
+const pages = { overview, board, calendar, utility, activity: detail, directory, members, privacy };
+
+export function renderWorkspace(state) {
+  const view = Object.hasOwn(pages, state.route.page) ? pages[state.route.page] : overview;
+  return `<div class="shell">${sidebar(state)}<div class="drawer-backdrop" data-action="menu"></div>
+    <div class="workspace">${topbar(state)}<main id="main" class="content" tabindex="-1">${view(state)}</main></div>
+  </div>`;
+}
+
+export function renderAccount(state) {
+  if (state.account) return `<div class="account-shell">${brand()}<main class="account-card panel" id="main">
+    <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
+    <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
+    <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
+    <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
+
+  const mode = state.authMode || (state.needsSetup ? "setup" : state.inviteCode ? "register" : "login");
+  const register = mode === "register";
+  const setup = mode === "setup";
+  const info = setup ? "Use the setup code from your server logs to create the first organizer and circle." :
+    register ? "Choose a username and display name for your invitation." : "Sign in to your mutual aid circle.";
+  return `<div class="account-shell">${brand()}<main class="account-card panel" id="main">
+    <h1>${setup ? "Set up Hestia" : register ? "Join a circle" : "Welcome back"}</h1>
+    <p>${info}</p>
+    <form data-form="auth" data-mode="${mode}" class="form-stack">
+      ${setup || register ? `<label class="field"><span>${setup ? "Setup code" : "Invitation code"}</span><input name="code" autocomplete="off" required value="${register ? esc(state.inviteCode) : ""}"></label>` : ""}
+      ${setup || register ? '<label class="field"><span>Display name</span><input name="name" required maxlength="60" autocomplete="nickname"></label>' : ""}
+      <label class="field"><span>Username</span><input name="handle" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label class="field"><span>Password</span><input name="password" type="password" required ${setup || register ? 'minlength="12"' : ""} maxlength="128" autocomplete="${setup || register ? "new-password" : "current-password"}"></label>
+      ${setup ? `<label class="field"><span>Circle name</span><input name="circleName" maxlength="60" required></label>
+        <label class="field"><span>Time zone</span><input name="timeZone" required value="${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}"></label>` : ""}
+      <p class="form-error" role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">${setup ? "Create circle" : register ? "Join circle" : "Sign in"}</button>
+    </form>
+    ${setup ? "" : `<button class="btn btn-link" data-action="auth-mode" data-id="${register ? "login" : "register"}">${register ? "Already have an account? Sign in" : "Join with an invite"}</button>`}
+  </main></div>`;
+}
