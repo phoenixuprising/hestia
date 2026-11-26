@@ -33,6 +33,10 @@ These are requirements for future development.
 - Use Proton’s published security models as the starting point for security and privacy decisions. Consult the relevant Proton engineering blog, security and threat-model documentation, support articles, or open-source code before proposing changes. Cite the specific sources in the suggestion and explain how their approach applies to Hestia’s self-hosted deployment, trust boundaries, and workflows. [Proton Mail threat model](https://proton.me/blog/protonmail-threat-model) · [Proton Drive security model](https://proton.me/blog/protondrive-security) · [Proton Calendar security model](https://proton.me/blog/protoncalendar-security-model)
 - Record security decisions and unresolved questions in [Security decisions](docs/security-decisions.md). For each decision, document what data it affects, who can read it, who holds the keys, what the server learns, and what the design protects against. Cite implementation evidence and distinguish what has shipped from work in progress. Keep the log detailed enough to support a public threat model.
 
+## AI-generated images
+
+- Embed a visible, legible-at-displayed-size watermark in every AI-generated image itself: `AI generated` in the bottom-right corner and at least two diagonal `temp. demo image` watermarks. UI overlays and captions do not count.
+
 ## Development
 
 - Rails serves the JSON API and Vite builds the frontend.
