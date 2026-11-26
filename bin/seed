@@ -1,0 +1,22 @@
+#!/usr/bin/env ruby
+
+if ARGV.size != 1 || %w[-h --help].include?(ARGV.first)
+  puts "Usage: npm run seed -- <existing-username>"
+  exit(ARGV.size == 1 ? 0 : 1)
+end
+
+database = ENV.fetch("DB_PATH", File.expand_path("../data/common-ground.sqlite", __dir__))
+abort "Seeding failed: Database not found at #{File.expand_path(database)}. Start the app and complete setup first." unless File.file?(database)
+
+require_relative "../config/environment"
+
+begin
+  handle = Security.handle(ARGV.first)
+  if SampleSeed.call(handle)
+    puts "Created #{SampleSeed::NAME}."
+  else
+    puts "A sample circle already exists for #{handle}."
+  end
+rescue ArgumentError, DomainError => error
+  abort "Seeding failed: #{error.message}"
+end

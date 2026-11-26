@@ -15,7 +15,7 @@ const setupCode = "test-only-configured-bootstrap";
 const password = "fixture password for tests only";
 const timeZone = "America/Denver";
 
-test("circle access, commitments, installed plugins, and persisted messages", { timeout: 20000 }, async t => {
+test("circle access, commitments, installed plugins, and persisted messages", { timeout: 40000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "common-ground-test-"));
   await copyFile(new URL("../plugins/tool-library.example.json", import.meta.url), path.join(dir, "tool-library.json"));
   const reservation = createServer().listen(0, "127.0.0.1");
@@ -35,7 +35,7 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
     await rm(dir, { recursive: true, force: true });
   });
   const start = async () => {
-    child = spawn(process.execPath, ["server/index.mjs"], {
+    child = spawn("bundle", ["exec", "puma", "-C", "config/puma.rb"], {
       env: { ...process.env, PORT: String(port), BIND_HOST: "127.0.0.1", APP_ORIGIN: origin,
         DB_PATH: path.join(dir, "test.sqlite"), PLUGIN_DIR: dir, BOOTSTRAP_TOKEN: setupCode },
       stdio: ["ignore", "pipe", "pipe"]
@@ -44,12 +44,21 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
     child.stderr.on("data", data => { diagnostics += data; });
     await Promise.race([
       new Promise(resolve => child.stdout.on("data", data => {
-        if (String(data).includes("listening at")) resolve();
+        if (String(data).toLowerCase().includes("listening on")) resolve();
       })),
       once(child, "exit").then(() => { throw new Error("Test server stopped: " + diagnostics); })
     ]);
   };
   await start();
+
+  const home = await fetch(origin);
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  const asset = (await home.text()).match(/<script type="module"[^>]+src="([^"]+)"/)?.[1];
+  assert.ok(asset);
+  const script = await fetch(new URL(asset, origin));
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get("content-type"), /javascript/);
 
   async function api(route, { body, cookie, status = 200, site = origin } = {}) {
     const headers = cookie ? { Cookie: cookie } : {};
@@ -69,7 +78,7 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   const owner = setup.cookie;
   const base = "circles/" + setup.selectedCircle;
 
-  const seed = handle => exec(process.execPath, ["server/seed.mjs", handle], {
+  const seed = handle => exec("bin/seed", [handle], {
     env: { ...process.env, DB_PATH: path.join(dir, "test.sqlite") }
   });
   await assert.rejects(seed("missing-user"), /No account with that username/);

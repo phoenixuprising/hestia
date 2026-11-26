@@ -1,0 +1,238 @@
+[
+  {
+    "id": "meal-trains",
+    "name": "Meal trains",
+    "singular": "Meal train",
+    "icon": "meal",
+    "tone": "peach",
+    "about": "Coordinate meals for a household with one shared delivery schedule.",
+    "workflow": "slots",
+    "action": "Take a meal slot",
+    "fields": [
+      {
+        "id": "date",
+        "type": "date",
+        "label": "First delivery date",
+        "required": true
+      },
+      {
+        "id": "endDate",
+        "type": "date",
+        "label": "Last delivery date",
+        "required": true
+      },
+      {
+        "id": "time",
+        "type": "time",
+        "label": "Time"
+      },
+      {
+        "id": "place",
+        "type": "text",
+        "label": "Drop-off area",
+        "hint": "A public landmark or general area is usually enough."
+      },
+      {
+        "id": "diet",
+        "type": "text",
+        "label": "Dietary notes"
+      }
+    ]
+  },
+  {
+    "id": "events",
+    "name": "Events",
+    "singular": "Event",
+    "icon": "calendar",
+    "tone": "mint",
+    "about": "Plan gatherings, share the details, and keep track of RSVPs.",
+    "workflow": "signup",
+    "action": "RSVP",
+    "fields": [
+      {
+        "id": "date",
+        "type": "date",
+        "label": "Date",
+        "required": true
+      },
+      {
+        "id": "time",
+        "type": "time",
+        "label": "Time"
+      },
+      {
+        "id": "place",
+        "type": "text",
+        "label": "Meeting place",
+        "hint": "A public landmark or general area is usually enough."
+      },
+      {
+        "id": "capacity",
+        "type": "number",
+        "label": "Available places",
+        "required": true,
+        "initial": 1
+      }
+    ]
+  },
+  {
+    "id": "cooking",
+    "name": "Cooking shifts",
+    "singular": "Cooking shift",
+    "icon": "pot",
+    "tone": "gold",
+    "about": "Organize group kitchen shifts and see how many helpers are coming.",
+    "workflow": "signup",
+    "action": "Join shift",
+    "fields": [
+      {
+        "id": "date",
+        "type": "date",
+        "label": "Date",
+        "required": true
+      },
+      {
+        "id": "time",
+        "type": "time",
+        "label": "Time"
+      },
+      {
+        "id": "place",
+        "type": "text",
+        "label": "Kitchen",
+        "hint": "A public landmark or general area is usually enough."
+      },
+      {
+        "id": "capacity",
+        "type": "number",
+        "label": "Volunteer spots",
+        "required": true,
+        "initial": 1
+      }
+    ]
+  },
+  {
+    "id": "meal-plans",
+    "name": "Meal planning",
+    "singular": "Meal plan",
+    "icon": "notebook",
+    "tone": "sage",
+    "about": "Keep menus, servings, and recipe links together for shared meals.",
+    "workflow": "list",
+    "fields": [
+      {
+        "id": "date",
+        "type": "date",
+        "label": "Meal date",
+        "required": false
+      },
+      {
+        "id": "menu",
+        "type": "textarea",
+        "label": "Menu",
+        "required": true
+      },
+      {
+        "id": "servings",
+        "type": "number",
+        "label": "Servings"
+      },
+      {
+        "id": "recipe",
+        "type": "url",
+        "label": "Recipe link",
+        "hint": "Link to Mealie or another recipe collection."
+      }
+    ]
+  },
+  {
+    "id": "fundraising",
+    "name": "Fundraising",
+    "singular": "Fundraiser",
+    "icon": "heart",
+    "tone": "lavender",
+    "about": "Share a funding goal and track what members have pledged in USD.",
+    "workflow": "pledge",
+    "action": "Pledge",
+    "fields": [
+      {
+        "id": "goal",
+        "type": "money",
+        "label": "Goal in USD",
+        "required": true
+      },
+      {
+        "id": "date",
+        "type": "date",
+        "label": "Target date",
+        "required": false
+      }
+    ]
+  },
+  {
+    "id": "rides",
+    "name": "Rides",
+    "singular": "Ride",
+    "icon": "car",
+    "tone": "blue",
+    "about": "Request a driver or offer seats to other circle members.",
+    "workflow": "signup",
+    "action": "Offer a ride",
+    "actionBy": {
+      "field": "direction",
+      "value": "Offering a ride",
+      "label": "Claim a seat"
+    },
+    "fields": [
+      {
+        "id": "direction",
+        "type": "choice",
+        "label": "Ride type",
+        "required": true,
+        "options": [
+          "Need a ride",
+          "Offering a ride"
+        ]
+      },
+      {
+        "id": "date",
+        "type": "date",
+        "label": "Date",
+        "required": true
+      },
+      {
+        "id": "time",
+        "type": "time",
+        "label": "Time"
+      },
+      {
+        "id": "place",
+        "type": "text",
+        "label": "Pickup area",
+        "hint": "A public landmark or general area is usually enough."
+      },
+      {
+        "id": "destination",
+        "type": "text",
+        "label": "Destination"
+      },
+      {
+        "id": "capacity",
+        "type": "number",
+        "label": "Driver or passenger spots",
+        "required": true,
+        "initial": 1
+      }
+    ]
+  },
+  {
+    "id": "messages",
+    "name": "Messages",
+    "singular": "Message",
+    "icon": "message",
+    "tone": "mint",
+    "about": "Talk with the members of your circle in a shared group conversation.",
+    "workflow": "chat",
+    "fields": []
+  }
+]

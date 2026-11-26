@@ -4,11 +4,15 @@ Hestia is a privacy-first, self-hostable platform for mutual aid. Treat data min
 
 ## Visibility and participation
 
+These are requirements for future development.
+
 - Apply a per-resource visibility setting to each shared listing. Guests can view public listings, including from direct links, the aid board, and the calendar. Circle-only listings require the appropriate circle membership.
-- Prefer public visibility for new events, cooking shifts, meal plans, and fundraiser summaries. Default household requests and rides to circle-only. Keep contact details, private notes, and attendee identities out of public views. Preserve the privacy of existing resources during migrations.
+- Prefer public visibility for new events, cooking shifts, meal plans, and fundraiser summaries. Default household requests and rides to circle-only. Keep contact details, private notes, and attendee identities out of public views. Preserve resource visibility and access when changing how listings are stored.
 - Make signup policy independent of listing visibility. Where a public event permits guest registration, collect a name and party size. Signed-in participants can use their profile on the same event. Account-required events enforce sign-in. Both registration paths share the same capacity checks. Confirm account enrollment and membership eligibility for account-required public events before implementing open enrollment.
 
 ## Account support
+
+These are requirements for future development.
 
 - Keep instance account support separate from circle membership and organizer privileges. Grant narrow operations such as initiating account recovery and revoking sessions. Content access comes from the person's own circle role and the listing's visibility.
 - Have account holders complete recovery with a recovery method they control. Design the reset flow so support staff cannot sign in as the account holder.
@@ -23,8 +27,10 @@ Hestia is a privacy-first, self-hostable platform for mutual aid. Treat data min
 ## Messaging
 
 - Open design task. Decide how to provide end-to-end encryption for all messaging. Evaluate group key management, recovery, and multi-device access so access to server storage does not reveal message contents.
-- The initial prototype stores message contents in SQLite with circle membership checks. Public listing visibility, optional guest registration, the account-support role, and MCP are design requirements for later implementation.
+- Hestia stores message contents in SQLite and checks circle membership before granting access.
 
 ## Development
 
-- Use Node.js 24 or newer. Run `npm test` to verify the self-hosted server. Run `npm run build:demo` when changing the browser app or demo packaging.
+- Rails serves the JSON API and Vite builds the frontend.
+- Ruby was chosen primarily for readability. Keep request handling, domain rules, and database operations easy to follow. See [Architecture](docs/architecture.md).
+- Use Ruby 3.4.9, Bundler, and Node.js 24 or newer. Install dependencies with `bundle install` and `npm ci`. Run `npm test` to verify the self-hosted server. Run `npm run build:demo` when changing the browser app or demo packaging.

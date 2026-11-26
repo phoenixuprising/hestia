@@ -12,16 +12,18 @@ Hestia is a self-hostable mutual aid workspace. A circle has a shared member lis
 | Rides | Ask for a driver or offer passenger seats |
 | Messages | Post to the circle’s group conversation |
 
+Hestia uses Ruby on Rails for its SQLite-backed API and Vite to build the browser frontend. Readability is the primary reason for using Ruby. See the [architecture overview](docs/architecture.md).
+
 ## Run with Docker Compose
 
-Extract the source archive, open the project directory, and run:
+Build and start the app from the project directory.
 
 ```sh
 docker compose up -d --build
 docker compose logs app
 ```
 
-Open [http://localhost:8080](http://localhost:8080). Enter the first-run setup code shown in the server logs, pick a username and password, and name your first circle. In **Circle settings**, create an invitation for a member or co-organizer. Each link can be redeemed once within three days.
+Follow [first-run setup](#first-run-setup) using the code from `docker compose logs app`.
 
 For a remote deployment, set `APP_ORIGIN` to the exact HTTPS origin people will visit, such as `https://aid.example.org`. Keep the default loopback port binding and point a TLS reverse proxy on the same host at `127.0.0.1:8080`. If your proxy runs in a container, connect it to the app’s private network and forward to the app service on port 8080.
 
@@ -29,40 +31,52 @@ For a remote deployment, set `APP_ORIGIN` to the exact HTTPS origin people will 
 APP_ORIGIN=https://aid.example.org docker compose up -d --build
 ```
 
-### Run directly
+## Run from source
 
-Use Node.js 24 or newer. The server uses Node’s built-in SQLite and requires no npm dependencies.
+Install Ruby 3.4.9, Bundler, and Node.js 24 or newer. Build the frontend and start Rails with Puma.
 
 ```sh
+bundle install
+npm ci
+npm run build
 npm start
 ```
 
+Follow [first-run setup](#first-run-setup) using the code printed in the terminal.
+
+## First-run setup
+
+Open the app at `APP_ORIGIN`, which defaults to [http://localhost:8080](http://localhost:8080). Enter the first-run setup code, pick a username and password, and name your first circle. In **Circle settings**, create an invitation for a member or co-organizer. Each link can be redeemed once within three days.
+
+## Configuration
+
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `APP_ORIGIN` | `http://localhost:8080` | Canonical origin for invite links, session cookie security, and same-origin checks |
-| `PORT` | `8080` | HTTP port when starting Node directly |
-| `BIND_HOST` | `127.0.0.1` | HTTP listener address |
-| `DB_PATH` | `data/common-ground.sqlite` | SQLite file path |
+| `APP_ORIGIN` | `http://localhost:8080` with Compose, `http://localhost:<PORT>` from source | Canonical origin for invite links, session cookie security, and same-origin checks |
+| `APP_PORT` | `8080` | Host port published by Docker Compose |
+| `PORT` | `8080` | Puma HTTP port when running from source |
+| `BIND_HOST` | `127.0.0.1` | Puma listener address when running from source |
+| `DB_PATH` | `/data/common-ground.sqlite` with Compose, `data/common-ground.sqlite` from source | SQLite file path |
 | `PLUGIN_DIR` | `plugins/` | Directory of utility manifests |
 | `BOOTSTRAP_TOKEN` | Random at first start | Supply a setup code of at least 24 characters through a local secret or environment variable |
 
-SQLite uses WAL. Back up the Compose volume while the app is stopped, or use SQLite’s online backup command against the live database. Store backups privately and test restoring a copy before migrating an instance.
+Docker Compose stores the database in the `circle-data` volume. Back up the volume while the app is stopped, or use SQLite’s online backup command against the live database. Store backups privately and test restoring a copy.
 
 ## Load sample data
 
-After completing setup, run this from the project directory with an existing username:
+After completing setup, run the seed command from the project directory with your username.
 
 ```sh
 npm run seed -- your-username
 ```
 
-For Docker Compose, with the app running:
+With Docker Compose, run the seed command inside the app container.
 
 ```sh
-docker compose exec app node server/seed.mjs your-username
+docker compose exec app bin/seed your-username
 ```
 
-If you run Node directly with a custom DB_PATH, use that same setting for the seed command. Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, and messages from the browser demo. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
+If you set `DB_PATH` when starting the app from source, use the same value for the seed command. Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, and messages from the browser demo. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
 
 The command creates one sample circle per username. Rerunning it preserves the circle, including any edits and its original dates.
 
@@ -102,4 +116,4 @@ npm test
 npm run build:demo
 ```
 
-The self-hosted server serves `web/` and connects the interface to SQLite. The static build in `dist/` uses sample data and keeps demo changes in the browser. Both modes use the same utility and signup logic.
+The integration suite builds the Vite frontend and exercises the Rails API over HTTP. Rebuild with `npm run build` after editing the frontend or use `npm run build -- --watch` while Rails runs. The standalone build in `dist/` uses the shared sample fixtures and saves demo changes in the browser.

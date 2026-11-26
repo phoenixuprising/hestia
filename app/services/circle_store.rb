@@ -1,0 +1,104 @@
+class CircleStore
+  include Validation
+
+  DAY_MS = 86_400_000
+
+  def initialize(db)
+    @db = db
+  end
+
+  def create(user_id, input)
+    name, zone = circle(input)
+    id = SecureRandom.uuid
+    @db.execute("INSERT INTO circles (id,name,time_zone,workspace) VALUES (?,?,?,?)",
+      [id, name, zone, JSON.generate(Workspace.empty)])
+    @db.execute("INSERT INTO members (circle_id,user_id,role) VALUES (?,?,'organizer')", [id, user_id])
+    id
+  end
+
+  def membership(id, user_id)
+    row = @db.get_first_row(<<~SQL, [user_id, id])
+      SELECT circles.*, members.role FROM circles
+      JOIN members ON members.circle_id=circles.id AND members.user_id=?
+      WHERE circles.id=?
+    SQL
+    require!(row, 404, "Circle not found.")
+    row
+  end
+
+  def view(row, user_id, workspace = nil)
+    id, name, zone, role = row.values_at("id", "name", "time_zone", "role")
+    workspace ||= Workspace.new(JSON.parse(row.fetch("workspace")), user_id, role)
+    members = @db.execute(<<~SQL, [id])
+      SELECT users.id, users.name, members.role FROM members
+      JOIN users ON members.user_id=users.id WHERE members.circle_id=?
+      ORDER BY members.role DESC, users.name
+    SQL
+    invites = role == "organizer" ? @db.execute(<<~SQL, [id, Security.now]) : []
+      SELECT id, role, expires_at AS expiresAt FROM invites
+      WHERE circle_id=? AND expires_at>? ORDER BY expires_at DESC
+    SQL
+    { id: id, name: name, timeZone: zone, role: role, **workspace.view, members: members, invites: invites }
+  end
+
+  def change(row, user_id, input)
+    data = JSON.parse(row.fetch("workspace"))
+    workspace = Workspace.new(data, user_id, row["role"])
+    result = workspace.change(input)
+    @db.execute("UPDATE circles SET workspace=? WHERE id=?", [JSON.generate(data), row["id"]])
+    result.merge(circle: view(row, user_id, workspace))
+  end
+
+  def settings(row, input)
+    name, zone = circle(input)
+    @db.execute("UPDATE circles SET name=?,time_zone=? WHERE id=?", [name, zone, row["id"]])
+    row.merge("name" => name, "time_zone" => zone)
+  end
+
+  def new_invite(id, role)
+    require!(%w[member organizer].include?(role), 400, "Choose an invitation role.")
+    now = Security.now
+    @db.execute("DELETE FROM invites WHERE expires_at<=?", [now])
+    require!(@db.get_first_value("SELECT count(*) FROM invites WHERE circle_id=?", [id]) < 25,
+      409, "Revoke an outstanding invitation to create another one.")
+    code = Security.token
+    expires_at = now + 3 * DAY_MS
+    @db.execute("INSERT INTO invites (id,token,circle_id,role,expires_at) VALUES (?,?,?,?,?)",
+      [SecureRandom.uuid, Security.digest(code), id, role, expires_at])
+    { code: code, expiresAt: expires_at }
+  end
+
+  def valid_invite(code)
+    token = text(code, 80, "Invite code", required: true)
+    require!(Security::TOKEN.match?(token), 400, "Enter a valid invitation code.")
+    invite = @db.get_first_row("SELECT * FROM invites WHERE token=? AND expires_at>?",
+      [Security.digest(token), Security.now])
+    require!(invite, 400, "This invitation has expired or was already used.")
+    invite
+  end
+
+  def use_invite(invite, user_id)
+    id = invite.fetch("circle_id")
+    require!(!@db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [id, user_id]),
+      409, "You already belong to this circle.")
+    @db.execute("INSERT INTO members (circle_id,user_id,role) VALUES (?,?,?)", [id, user_id, invite["role"]])
+    @db.execute("DELETE FROM invites WHERE id=?", [invite["id"]])
+    id
+  end
+
+  def revoke_invite(id, key)
+    @db.execute("DELETE FROM invites WHERE circle_id=? AND id=?", [id, key])
+  end
+
+  def remove_member(row, user_id, key)
+    id = row.fetch("id")
+    require!(key != user_id, 400, "An organizer cannot remove their own membership.")
+    @db.execute("DELETE FROM members WHERE circle_id=? AND user_id=?", [id, key])
+    require!(@db.changes == 1, 404, "Member not found.")
+    data = JSON.parse(row.fetch("workspace"))
+    data.fetch("commitments").reject! { |item| item["member"] == key }
+    workspace = JSON.generate(data)
+    @db.execute("UPDATE circles SET workspace=? WHERE id=?", [workspace, id])
+    row.merge("workspace" => workspace)
+  end
+end

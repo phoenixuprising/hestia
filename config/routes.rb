@@ -1,0 +1,19 @@
+Rails.application.routes.draw do
+  scope "/api", controller: :api, defaults: { format: :json } do
+    get "session", action: :show_session
+    post "setup", action: :setup
+    post "login", action: :login
+    post "register", action: :register
+    post "profile", action: :profile
+    post "logout", action: :logout
+    post "accept-invite", action: :accept_invite
+    post "circles", action: :create_circle
+    get "circles/:id", action: :show_circle
+    post "circles/:id/change", action: :change_circle
+    post "circles/:id/settings", action: :settings
+    post "circles/:id/invite", action: :invite
+    post "circles/:id/revoke-invite/:key", action: :revoke_invite
+    post "circles/:id/remove-member/:key", action: :remove_member
+    match "*path", via: :all, action: :missing
+  end
+end

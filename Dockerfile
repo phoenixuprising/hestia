@@ -1,10 +1,33 @@
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim AS frontend
 WORKDIR /app
-RUN install -d -m 0700 -o node -g node /data
-COPY --chown=node:node web ./web
-COPY --chown=node:node server ./server
-COPY --chown=node:node plugins ./plugins
-ENV NODE_ENV=production BIND_HOST=0.0.0.0 DB_PATH=/data/common-ground.sqlite
-USER node
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY vite.config.mjs ./
+COPY web ./web
+RUN npm run build
+
+FROM ruby:3.4.9-slim-bookworm AS gems
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends build-essential \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY Gemfile Gemfile.lock ./
+ENV BUNDLE_FROZEN=true
+RUN bundle install
+
+FROM ruby:3.4.9-slim-bookworm
+WORKDIR /app
+RUN useradd --uid 1000 --user-group --create-home hestia && install -d -m 0700 -o hestia -g hestia /data
+COPY --chown=hestia:hestia --from=gems /usr/local/bundle /usr/local/bundle
+COPY --chown=hestia:hestia Gemfile Gemfile.lock Rakefile config.ru ./
+COPY --chown=hestia:hestia app ./app
+COPY --chown=hestia:hestia bin ./bin
+COPY --chown=hestia:hestia config ./config
+COPY --chown=hestia:hestia db ./db
+COPY --chown=hestia:hestia plugins ./plugins
+COPY --chown=hestia:hestia web/common/builtins.json web/common/sample-data.json ./web/common/
+COPY --chown=hestia:hestia --from=frontend /app/public ./public
+ENV RAILS_ENV=production BUNDLE_FROZEN=true BIND_HOST=0.0.0.0 DB_PATH=/data/common-ground.sqlite
+USER hestia
 EXPOSE 8080
-CMD ["node", "server/index.mjs"]
+CMD ["bundle", "exec", "puma", "-C", "config/puma.rb"]
