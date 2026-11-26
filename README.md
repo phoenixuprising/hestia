@@ -31,9 +31,12 @@ APP_ORIGIN=https://aid.example.org docker compose up -d --build
 
 ### Run directly
 
-Use Node.js 24 or newer. The server uses Node’s built-in SQLite and requires no npm dependencies.
+Use Ruby 3.4.9 with Bundler and Node.js 24 or newer. Rails runs the SQLite-backed API and serves the frontend built by Vite.
 
 ```sh
+bundle install
+npm ci
+npm run build
 npm start
 ```
 
@@ -59,7 +62,7 @@ npm run seed -- your-username
 For Docker Compose, with the app running:
 
 ```sh
-docker compose exec app node server/seed.mjs your-username
+docker compose exec app bin/seed your-username
 ```
 
 If you run Node directly with a custom DB_PATH, use that same setting for the seed command. Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, and messages from the browser demo. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
@@ -102,4 +105,6 @@ npm test
 npm run build:demo
 ```
 
-The self-hosted server serves `web/` and connects the interface to SQLite. The static build in `dist/` uses sample data and keeps demo changes in the browser. Both modes use the same utility and signup logic.
+The integration suite builds the Vite frontend and exercises the Rails API over HTTP. Rebuild with `npm run build` after editing the frontend or use `npm run build -- --watch` while Rails runs. The standalone build in `dist/` uses the shared sample fixtures and saves demo changes in the browser.
+
+See the [Rails and Vite migration notes](docs/rails-vite-migration.md) for compatibility and rollout details.

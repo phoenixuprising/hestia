@@ -1,64 +1,6 @@
-const field = (id, type, label, extra = {}) => ({ id, type, label, ...extra });
-const date = (label = "Date", required = true) => field("date", "date", label, { required });
-const time = field("time", "time", "Time");
-const place = (label = "Meeting place") => field("place", "text", label, {
-  hint: "A public landmark or general area is usually enough."
-});
-const capacity = label => field("capacity", "number", label, { required: true, initial: 1 });
+import builtins from "./builtins.json" with { type: "json" };
 
-export const builtins = [
-  {
-    id: "meal-trains", name: "Meal trains", singular: "Meal train", icon: "meal", tone: "peach",
-    about: "Coordinate meals for a household with one shared delivery schedule.",
-    workflow: "slots", action: "Take a meal slot",
-    fields: [
-      date("First delivery date"), field("endDate", "date", "Last delivery date", { required: true }),
-      time, place("Drop-off area"), field("diet", "text", "Dietary notes")
-    ]
-  },
-  {
-    id: "events", name: "Events", singular: "Event", icon: "calendar", tone: "mint",
-    about: "Plan gatherings, share the details, and keep track of RSVPs.",
-    workflow: "signup", action: "RSVP", fields: [date(), time, place(), capacity("Available places")]
-  },
-  {
-    id: "cooking", name: "Cooking shifts", singular: "Cooking shift", icon: "pot", tone: "gold",
-    about: "Organize group kitchen shifts and see how many helpers are coming.",
-    workflow: "signup", action: "Join shift", fields: [date(), time, place("Kitchen"), capacity("Volunteer spots")]
-  },
-  {
-    id: "meal-plans", name: "Meal planning", singular: "Meal plan", icon: "notebook", tone: "sage",
-    about: "Keep menus, servings, and recipe links together for shared meals.",
-    workflow: "list",
-    fields: [
-      date("Meal date", false), field("menu", "textarea", "Menu", { required: true }),
-      field("servings", "number", "Servings"),
-      field("recipe", "url", "Recipe link", { hint: "Link to Mealie or another recipe collection." })
-    ]
-  },
-  {
-    id: "fundraising", name: "Fundraising", singular: "Fundraiser", icon: "heart", tone: "lavender",
-    about: "Share a funding goal and track what members have pledged in USD.",
-    workflow: "pledge", action: "Pledge",
-    fields: [field("goal", "money", "Goal in USD", { required: true }), date("Target date", false)]
-  },
-  {
-    id: "rides", name: "Rides", singular: "Ride", icon: "car", tone: "blue",
-    about: "Request a driver or offer seats to other circle members.",
-    workflow: "signup", action: "Offer a ride",
-    actionBy: { field: "direction", value: "Offering a ride", label: "Claim a seat" },
-    fields: [
-      field("direction", "choice", "Ride type", { required: true, options: ["Need a ride", "Offering a ride"] }),
-      date(), time, place("Pickup area"), field("destination", "text", "Destination"),
-      capacity("Driver or passenger spots")
-    ]
-  },
-  {
-    id: "messages", name: "Messages", singular: "Message", icon: "message", tone: "mint",
-    about: "Talk with the members of your circle in a shared group conversation.",
-    workflow: "chat", fields: []
-  }
-];
+export { builtins };
 
 const fieldTypes = ["text", "textarea", "date", "time", "number", "money", "url", "choice"];
 const workflows = ["list", "signup", "slots", "pledge", "chat"];

@@ -6,3 +6,8 @@ node_modules
 *.sqlite*
 .env
 *.zip
+
+public
+.bundle
+tmp
+log

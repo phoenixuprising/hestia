@@ -27,4 +27,4 @@ Hestia is a privacy-first, self-hostable platform for mutual aid. Treat data min
 
 ## Development
 
-- Use Node.js 24 or newer. Run `npm test` to verify the self-hosted server. Run `npm run build:demo` when changing the browser app or demo packaging.
+- Use Ruby 3.4.9, Bundler, and Node.js 24 or newer. Install dependencies with `bundle install` and `npm ci`. Run `npm test` to verify the self-hosted server. Run `npm run build:demo` when changing the browser app or demo packaging.

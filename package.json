@@ -3,11 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "start": "node server/index.mjs",
-    "seed": "node server/seed.mjs",
-    "test": "node --test",
-    "build:demo": "node scripts/build-demo.mjs"
+    "start": "bundle exec puma -C config/puma.rb",
+    "seed": "bin/seed",
+    "test": "npm run build && node --test",
+    "build": "vite build",
+    "build:demo": "vite build --mode demo"
+  },
+  "devDependencies": {
+    "vite": "8.3.8"
   }
 }
