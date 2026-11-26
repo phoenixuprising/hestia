@@ -107,6 +107,16 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   const register = { code: invite.code, handle: "mara", name: "Mara", password };
   const joined = await api("register", { body: register });
   const member = joined.cookie;
+  await api("profile", { body: { name: "Mara Updated" }, status: 401 });
+  await api("profile", { cookie: member, body: { name: "Mara Updated" }, site: "http://example.org", status: 403 });
+  await api("profile", { cookie: member, body: { name: "   " }, status: 400 });
+  await api("profile", { cookie: member, body: { name: "Mara Updated", handle: "rowan" }, status: 400 });
+  await api("profile", { cookie: member, body: { name: "Mara Updated", userId: "rowan-id" }, status: 400 });
+  const updatedProfile = await api("profile", { cookie: member, body: { name: " Mara Updated " } });
+  assert.equal(updatedProfile.account.name, "Mara Updated");
+  assert.equal(updatedProfile.account.handle, "mara");
+  assert.equal((await api(base, { cookie: owner })).members.find(item => item.id === updatedProfile.account.id).name, "Mara Updated");
+  await api("login", { body: { handle: "mara", password } });
   await api(sampleRoute, { cookie: member, status: 404 });
   await api("register", { body: { ...register, handle: "another" }, status: 400 });
   await api(base + "/invite", { cookie: member, body: { role: "member" }, status: 403 });

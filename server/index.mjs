@@ -252,6 +252,12 @@ async function api(req, res, parts) {
     return accountAction(res, session, input, root);
   }
   assert(session, 401, "Sign in to continue.");
+  if (root === "profile" && parts.length === 1) {
+    assert(Object.keys(input).length === 1 && Object.hasOwn(input, "name"), 400, "Only the display name can be changed.");
+    const name = textValue(input.name, 60, "Display name", true);
+    db.prepare("UPDATE users SET name=? WHERE id=?").run(name, session.id);
+    return userView(session.id);
+  }
   if (root === "logout" && parts.length === 1) {
     db.prepare("DELETE FROM sessions WHERE token=?").run(session.token);
     setSessionCookie(res, "", 0);

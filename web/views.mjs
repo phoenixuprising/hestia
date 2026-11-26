@@ -78,7 +78,7 @@ function sidebar(state) {
       <div class="profile">
         ${avatar(account.name)}
         <span class="profile-label"><strong>${esc(account.name)}</strong><small>${circle.role === "organizer" ? "Organizer" : "Member"}</small></span>
-        ${demo ? "" : `<button class="icon-button" data-action="logout" aria-label="Sign out" title="Sign out">${icon("logout", 17)}</button>`}
+        ${demo ? "" : `<button class="btn btn-link" data-action="edit-profile">Edit profile</button><button class="icon-button" data-action="logout" aria-label="Sign out" title="Sign out">${icon("logout", 17)}</button>`}
       </div>
     </div>
   </aside>`;
@@ -494,6 +494,7 @@ export function renderAccount(state) {
     <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
     <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
     <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
+    <button class="btn btn-outline" data-action="edit-profile">Edit profile</button>
     <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
 
   const mode = state.authMode || (state.needsSetup ? "setup" : state.inviteCode ? "register" : "login");
