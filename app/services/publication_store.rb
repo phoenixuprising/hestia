@@ -36,7 +36,7 @@ class PublicationStore
   end
 
   def for_circle(circle_id)
-    @db.execute("SELECT #{PUBLIC_COLUMNS}, record_id AS recordId FROM publications WHERE circle_id=?", [circle_id])
+    @db.execute("SELECT #{PUBLIC_COLUMNS}, record_id AS \"recordId\" FROM publications WHERE circle_id=?", [circle_id])
   end
 
   def publish(circle_id, record_id, plugin_id, input)

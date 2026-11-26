@@ -29,7 +29,7 @@ class AccountEncryption
     require!(valid && Base64.strict_encode64(key.public_to_der) == encoded, 400, message)
     existing = for_account(id)
     require!(existing.nil? || existing == encoded, 409, "This account already has an encryption key.")
-    @db.execute("INSERT OR IGNORE INTO account_encryption_keys (user_id,public_key) VALUES (?,?)", [id, encoded])
+    @db.execute("INSERT INTO account_encryption_keys (user_id,public_key) VALUES (?,?) ON CONFLICT(user_id) DO NOTHING", [id, encoded])
   rescue ArgumentError, OpenSSL::PKey::PKeyError
     raise DomainError.new(400, message)
   end

@@ -42,7 +42,7 @@ class CircleStore
     id, name, zone, role = row.values_at("id", "name", "time_zone", "role")
     workspace ||= Workspace.new(JSON.parse(row.fetch("workspace")), user_id, role)
     members = @db.execute(<<~SQL, [id])
-      SELECT users.id, users.name, members.role, member_profiles.content AS encryptedProfile FROM members
+      SELECT users.id, users.name, members.role, member_profiles.content AS "encryptedProfile" FROM members
       JOIN users ON members.user_id=users.id
       LEFT JOIN member_profiles ON member_profiles.circle_id=members.circle_id AND member_profiles.user_id=members.user_id
       WHERE members.circle_id=?
@@ -53,7 +53,7 @@ class CircleStore
       member["encryptedProfile"] = JSON.parse(raw) if raw
     end
     invites = role == "organizer" ? @db.execute(<<~SQL, [id, Security.now]) : []
-      SELECT id, role, expires_at AS expiresAt FROM invites
+      SELECT id, role, expires_at AS "expiresAt" FROM invites
       WHERE circle_id=? AND expires_at>? ORDER BY expires_at DESC
     SQL
     circle = { id: id, name: name, timeZone: zone, role: role, **workspace.view, members: members, invites: invites,

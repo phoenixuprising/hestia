@@ -6,7 +6,8 @@ class ApiController < ActionController::API
   rescue_from DomainError do |error|
     render json: { error: error.message }, status: error.status
   end
-  rescue_from SQLite3::BusyException do
+  rescue_from ActiveRecord::StatementTimeout, ActiveRecord::LockWaitTimeout,
+    ActiveRecord::Deadlocked, ActiveRecord::SerializationFailure do
     render json: { error: "The database is busy. Try again shortly." }, status: 503
   end
 
