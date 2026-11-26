@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self'; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Self-hosting operator guide · Hestia</title>
+  <link rel="stylesheet" href="./docs.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header><a class="brand" href="./index.html">Hestia documentation</a><nav aria-label="Site"><a href="../index.html#/overview">Open Hestia app</a><a href="./ai.html">AI usage</a></nav></header>
+  <main id="main" tabindex="-1">
+    <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="./index.html">Documentation</a><span aria-current="page">Self-hosting operators</span></nav>
+    <h1>Run and maintain an instance</h1>
+    <p class="lead">Hestia uses Rails for its API and Vite for its browser app, with SQLite by default or configurable PostgreSQL 17. The current starter targets small circles on a single host. Plan storage, HTTPS, backups, and a trusted update process before inviting people.</p>
+    <section aria-labelledby="install"><h2 id="install">Install and complete first-run setup</h2>
+      <ol><li>Use the <a href="https://github.com/phoenixuprising/hestia/blob/main/README.md#run-with-docker-compose" rel="noreferrer">Docker Compose instructions</a>, or install the documented Ruby, Bundler, and Node versions and follow <a href="https://github.com/phoenixuprising/hestia/blob/main/README.md#run-from-source" rel="noreferrer">source installation</a>.</li>
+        <li>For a remote deployment, set <code>APP_ORIGIN</code> to the exact HTTPS origin participants will visit. Keep the default loopback binding and use a TLS reverse proxy; do not expose an unprotected HTTP service to the public internet.</li>
+        <li>Read the first-run setup code from your local server logs and create the first organizer account and circle. Treat that code as private access material, not content to paste into a public support request.</li>
+        <li>Verify the public board and sign-in page from the intended origin, then send private invitations.</li></ol>
+      <p>See the <a href="https://github.com/phoenixuprising/hestia/blob/main/README.md#configuration" rel="noreferrer">configuration reference</a> for ports, database location, plugin directory, and bootstrap settings. Keep secrets in local protected configuration, not source control.</p>
+      <p>For PostgreSQL, follow the <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/database.md#postgresql-compose-example" rel="noreferrer">standalone PostgreSQL Compose example</a> or <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/database.md#an-existing-postgresql-service" rel="noreferrer">existing PostgreSQL service guide</a>. These cover dedicated roles, mounted private password files, storage, and verified TLS. Changing <code>DB_ADAPTER</code> alone does not move data; use the <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/database.md#supported-transfer-between-backends" rel="noreferrer">supported offline transfer procedure</a>.</p>
+    </section>
+    <section aria-labelledby="maintenance"><h2 id="maintenance">Back up, update, and restore</h2>
+      <ul><li>Compose stores the current SQLite database in the <code>circle-data</code> volume. Back up while the app is stopped, or use SQLite's online backup mechanism for a consistent live copy. Protect backups as private data.</li>
+        <li>Test restoring a backup into a separate, isolated environment. Do not assume copying a live database file is a complete backup.</li>
+        <li>Before an update, review changes and back up storage and local configuration. Build the chosen source revision, run <code>npm test</code> and <code>npm run build:demo</code> in a development environment, and verify your restore procedure.</li>
+        <li>Keep server software and the TLS reverse proxy maintained. Inspect logs locally without publishing setup codes, account details, invitation links, or private content.</li></ul>
+      <p>For PostgreSQL snapshots, <code>pg_dump</code>/<code>pg_restore</code>, and engine-specific restore requirements, read the <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/database.md#back-up-and-restore" rel="noreferrer">database backup and restore guide</a>. Server backups do not replace members' encryption key backups. Members hold their own private keys; an operator cannot promise to reconstruct lost encrypted content from the database alone.</p>
+    </section>
+    <section aria-labelledby="trust"><h2 id="trust">Understand the trust boundary</h2>
+      <p>Browsers encrypt covered private fields before sending them, while Rails retains metadata needed for accounts, authorization, and participation. The operator controls the JavaScript served to clients and the public-key directory. Encryption does not remove the need for a trusted operator and secure software delivery.</p>
+      <p>Read the <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/security-decisions.md" rel="noreferrer">security decisions and unresolved questions</a> and <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/architecture.md" rel="noreferrer">architecture</a> before evaluating the deployment's privacy guarantees.</p>
+    </section>
+    <section aria-labelledby="utilities"><h2 id="utilities">Sample data and utilities</h2>
+      <p>Use only fictional information when exploring the <a href="https://github.com/phoenixuprising/hestia/blob/main/README.md#load-sample-data" rel="noreferrer">sample-data workflow</a>. Bundled utilities are declarative manifests; consult <a href="https://github.com/phoenixuprising/hestia/blob/main/README.md#add-a-utility" rel="noreferrer">the utility manifest guide</a> before installing one. This is not a promise of arbitrary third-party code or AI integrations.</p>
+    </section>
+  </main>
+  <footer><a href="./index.html">Documentation</a><a href="./organizers.html">Organizer guide</a><a href="./ai.html">AI usage</a></footer>
+</body>
+</html>

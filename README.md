@@ -14,6 +14,10 @@ Hestia is a self-hostable mutual aid workspace. A circle has a shared member lis
 
 Hestia uses Ruby on Rails for its API, with SQLite by default or configurable PostgreSQL, and Vite to build the browser frontend. Readability is the primary reason for using Ruby. See the [architecture overview](docs/architecture.md).
 
+## Public guides
+
+Open **Documentation** or **AI usage** at the bottom of the app, including before signing in. The static guides are served at `/docs/` and `/docs/ai.html`; they need no account or JavaScript. The documentation landing page links to participant, organizer, and self-hosting operator guides, as well as the existing source documentation. The standalone demo includes the same public pages and relative navigation links.
+
 ## Run with Docker Compose
 
 Build and start the app from the project directory.
