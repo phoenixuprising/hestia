@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -8,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { testDatabase } from "./support/database.mjs";
+import { testFetch as fetch, testServer } from "./support/server.mjs";
 import { todayIn } from "../web/common/domain.mjs";
 import { createMessageIdentity, decryptAccountProfile, decryptMessage, encryptAccountProfile, encryptMessage, importMessageIdentity } from "../web/message-encryption.mjs";
 import { acceptInvitation, decryptActivity, decryptCircleSettings, decryptMemberProfile, encryptActivity, encryptCircleSettings, encryptMemberProfile, makeInvitation, newActivityKey, unwrapActivityKey, wrapActivityKey } from "../web/activity-encryption.mjs";
@@ -26,35 +27,14 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   const { port } = reservation.address();
   await new Promise(resolve => reservation.close(resolve));
   const origin = "http://127.0.0.1:" + port;
-  let child;
-  let diagnostics = "";
-  const stop = async () => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    const exited = once(child, "exit");
-    child.kill();
-    await exited;
-  };
+  let server;
   t.after(async () => {
-    await stop();
-    await rm(dir, { recursive: true, force: true });
+    try { await server?.stop(); } finally { await rm(dir, { recursive: true, force: true }); }
   });
   const database = await testDatabase(t, dir);
-  const start = async () => {
-    child = spawn("bundle", ["exec", "puma", "-C", "config/puma.rb"], {
-      env: { ...database.env, PORT: String(port), BIND_HOST: "127.0.0.1", APP_ORIGIN: origin,
-        PLUGIN_DIR: dir, BOOTSTRAP_TOKEN: setupCode },
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    diagnostics = "";
-    child.stdout.on("data", data => { diagnostics += data; });
-    child.stderr.on("data", data => { diagnostics += data; });
-    await Promise.race([
-      new Promise(resolve => child.stdout.on("data", data => {
-        if (String(data).toLowerCase().includes("listening on")) resolve();
-      })),
-      once(child, "exit").then(() => { throw new Error("Test server stopped: " + diagnostics); })
-    ]);
-  };
+  server = testServer({ env: { ...database.env, PORT: String(port), BIND_HOST: "127.0.0.1", APP_ORIGIN: origin,
+    PLUGIN_DIR: dir, BOOTSTRAP_TOKEN: setupCode } });
+  const { start, stop } = server;
   await start();
 
   const home = await fetch(origin);
@@ -65,6 +45,7 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   const script = await fetch(new URL(asset, origin));
   assert.equal(script.status, 200);
   assert.match(script.headers.get("content-type"), /javascript/);
+  assert.ok((await script.text()).length > 0);
 
   async function api(route, { body, cookie, status = 200, site = origin } = {}) {
     const headers = cookie ? { Cookie: cookie } : {};
@@ -73,7 +54,7 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
     } : { headers };
     const res = await fetch(origin + "/api/" + route, options);
     const text = await res.text();
-    assert.ok(text, `${route}: empty HTTP ${res.status} response\n${diagnostics}`);
+    assert.ok(text, `${route}: empty HTTP ${res.status} response\n${server.diagnostics}`);
     const data = JSON.parse(text);
     assert.equal(res.status, status, JSON.stringify(data));
     return { ...data, cookie: res.headers.get("set-cookie")?.split(";")[0] };
