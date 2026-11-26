@@ -74,7 +74,7 @@ function setSessionCookie(res, token, seconds) {
 
 function userView(id) {
   return {
-    account: db.prepare("SELECT id,handle,name FROM users WHERE id=?").get(id),
+    account: db.prepare("SELECT id,handle,name,email FROM users WHERE id=?").get(id),
     circles: db.prepare(
       "SELECT circles.id, circles.name, circles.time_zone AS timeZone, members.role " +
       "FROM members JOIN circles ON circles.id=members.circle_id WHERE members.user_id=? ORDER BY circles.name"
@@ -135,10 +135,19 @@ function useInvite(invite, userId) {
   return invite.circle_id;
 }
 
-function newUser(handle, name, hash) {
+function emailFrom(value) {
+  if (value === undefined || value === null) return null;
+  assert(typeof value === "string" && value.length <= 320, 400, "Enter an email address of 254 characters or fewer.");
+  const email = value.trim();
+  if (!email) return null;
+  assert(email.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email), 400, "Enter a valid email address.");
+  return email;
+}
+
+function newUser(handle, name, hash, email) {
   assert(!db.prepare("SELECT 1 FROM users WHERE handle=?").get(handle), 409, "That username is already in use.");
   const id = randomUUID();
-  db.prepare("INSERT INTO users (id,handle,name,password) VALUES (?,?,?,?)").run(id, handle, name, hash);
+  db.prepare("INSERT INTO users (id,handle,name,password,email) VALUES (?,?,?,?,?)").run(id, handle, name, hash, email);
   return id;
 }
 
@@ -154,6 +163,7 @@ async function accountAction(res, session, input, action) {
     return userView(user.id);
   }
   const name = textValue(input.name, 60, "Display name", true);
+  const email = emailFrom(input.email);
   if (action === "setup") {
     assert(setupRequired() && bootstrap && tokensMatch(input.code, bootstrap), 403, "First-run setup requires the server's setup code.");
   } else {
@@ -163,7 +173,7 @@ async function accountAction(res, session, input, action) {
   const { userId, selectedCircle } = transaction(db, () => {
     if (action === "setup") assert(setupRequired(), 409, "First-run setup is already complete.");
     const invite = action === "register" ? validInvite(input.code) : null;
-    const userId = newUser(handle, name, hash);
+    const userId = newUser(handle, name, hash, email);
     const selectedCircle = invite ? useInvite(invite, userId) : createCircle(userId, circleInfo({ name: input.circleName, timeZone: input.timeZone }));
     return { userId, selectedCircle };
   });
@@ -253,9 +263,12 @@ async function api(req, res, parts) {
   }
   assert(session, 401, "Sign in to continue.");
   if (root === "profile" && parts.length === 1) {
-    assert(Object.keys(input).length === 1 && Object.hasOwn(input, "name"), 400, "Only the display name can be changed.");
-    const name = textValue(input.name, 60, "Display name", true);
-    db.prepare("UPDATE users SET name=? WHERE id=?").run(name, session.id);
+    assert(Object.keys(input).every(key => ["name", "email"].includes(key)) && Object.keys(input).length > 0, 400, "Only account settings can be changed.");
+    const updates = [];
+    const values = [];
+    if (Object.hasOwn(input, "name")) { updates.push("name=?"); values.push(textValue(input.name, 60, "Display name", true)); }
+    if (Object.hasOwn(input, "email")) { updates.push("email=?"); values.push(emailFrom(input.email)); }
+    db.prepare("UPDATE users SET " + updates.join(",") + " WHERE id=?").run(...values, session.id);
     return userView(session.id);
   }
   if (root === "logout" && parts.length === 1) {

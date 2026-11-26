@@ -74,7 +74,7 @@ function sidebar(state) {
     </nav>
     <div class="sidebar-footer">
       ${navLink("#/members", "Circle settings", "users", route.page === "members")}
-      ${demo ? "" : `<button class="nav-link profile-edit" data-action="edit-profile" type="button">${icon("users", 18)}<span>Edit profile</span></button>`}
+      ${demo ? "" : navLink("#/user-settings", "User settings", "users", route.page === "user-settings")}
       ${navLink("#/privacy", "Privacy", "lock", route.page === "privacy")}
       <div class="profile">
         ${avatar(account.name)}
@@ -87,7 +87,7 @@ function sidebar(state) {
 
 const pageNames = {
   overview: "Overview", board: "Aid board", calendar: "Calendar", directory: "Utility directory",
-  members: "Circle settings", privacy: "Privacy", activity: "Activity"
+  members: "Circle settings", privacy: "Privacy", activity: "Activity", "user-settings": "User settings"
 };
 
 function topbar(state) {
@@ -481,7 +481,24 @@ function privacy() {
     </div>`;
 }
 
-const pages = { overview, board, calendar, utility, activity: detail, directory, members, privacy };
+function emailField(value = "", id = "account-email") {
+  return `<div class="email-field">
+    <label class="field" for="${id}"><span>Email address <small>Optional</small></span><input id="${id}" name="email" type="email" value="${esc(value)}" maxlength="254" autocomplete="email" aria-describedby="email-recovery-text"></label>
+    <details class="email-note" id="email-recovery-note"><summary aria-label="Email address information">ⓘ</summary><p id="email-recovery-text">Without an email, you won’t be able to reset your password yourself. Self-service password reset isn’t available yet.</p></details>
+  </div>`;
+}
+
+function userSettings(state) {
+  return pageHeading("User settings", "Manage your account details.") + `<section class="panel detail-panel"><h2>Account</h2>
+    <form data-form="profile" class="form-stack">
+      <label class="field"><span>Display name</span><input name="name" value="${esc(state.account.name)}" maxlength="60" autocomplete="nickname" required></label>
+      <label class="field"><span>Username</span><input value="${esc(state.account.handle)}" readonly></label>
+      ${emailField(state.account.email)}
+      <p class="form-error" role="alert" hidden></p><button class="btn btn-primary" type="submit">Save account settings</button>
+    </form></section>`;
+}
+
+const pages = { overview, board, calendar, utility, activity: detail, directory, members, privacy, "user-settings": userSettings };
 
 export function renderWorkspace(state) {
   const view = Object.hasOwn(pages, state.route.page) ? pages[state.route.page] : overview;
@@ -491,11 +508,13 @@ export function renderWorkspace(state) {
 }
 
 export function renderAccount(state) {
+  if (state.account && state.route.page === "user-settings" && !demo) return `<div class="account-shell">${brand()}<main class="account-card" id="main">
+    ${userSettings(state)}<p><a href="#/overview">Back to circles</a></p></main></div>`;
   if (state.account) return `<div class="account-shell">${brand()}<main class="account-card panel" id="main">
     <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
     <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
     <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
-    <button class="btn btn-outline" data-action="edit-profile">Edit profile</button>
+    ${demo ? "" : '<a class="btn btn-outline" href="#/user-settings">User settings</a>'}
     <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
 
   const mode = state.authMode || (state.needsSetup ? "setup" : state.inviteCode ? "register" : "login");
@@ -509,6 +528,7 @@ export function renderAccount(state) {
     <form data-form="auth" data-mode="${mode}" class="form-stack">
       ${setup || register ? `<label class="field"><span>${setup ? "Setup code" : "Invitation code"}</span><input name="code" autocomplete="off" required value="${register ? esc(state.inviteCode) : ""}"></label>` : ""}
       ${setup || register ? '<label class="field"><span>Display name</span><input name="name" required maxlength="60" autocomplete="nickname"></label>' : ""}
+      ${setup || register ? emailField() : ""}
       <label class="field"><span>Username</span><input name="handle" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       <label class="field"><span>Password</span><input name="password" type="password" required ${setup || register ? 'minlength="12"' : ""} maxlength="128" autocomplete="${setup || register ? "new-password" : "current-password"}"></label>
       ${setup ? `<label class="field"><span>Circle name</span><input name="circleName" maxlength="60" required></label>
