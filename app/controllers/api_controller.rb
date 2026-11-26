@@ -40,11 +40,16 @@ class ApiController < ActionController::API
 
   def profile
     write_account do |db, store, session|
-      require!(input.keys == ["name"], 400, "Only the display name can be changed.")
-      require!(!input["name"].nil?, 400, "Invalid Display name.")
-      name = text(input["name"], 60, "Display name", required: true)
-      db.execute("UPDATE users SET name=? WHERE id=?", [name, session["id"]])
+      ProfileStore.new(db).update(session.fetch("id"), input)
       store.user_view(session["id"])
+    end
+  end
+
+  def account_encryption_key
+    write_account do |db, store, session|
+      require!(input.keys == ["publicKey"], 400, "An encryption public key is required.")
+      AccountEncryption.new(db).register(session.fetch("id"), input.fetch("publicKey"))
+      store.user_view(session.fetch("id"))
     end
   end
 
@@ -61,9 +66,15 @@ class ApiController < ActionController::API
       id = session["id"]
       Security.throttle!("invite:#{id}", 12, 15 * 60)
       circles = CircleStore.new(db)
-      selected = circles.use_invite(circles.valid_invite(input["code"]), id)
+      selected = circles.use_invite(circles.valid_invite(input["code"]), id, input)
       store.user_view(id).merge(selectedCircle: selected)
     end
+  end
+
+  def invite_keys
+    Security.throttle!("invite-keys", 120, 60)
+    payload = Database.with_connection { |db| CircleStore.new(db).invite_keys(input["code"]) }
+    render json: payload
   end
 
   def create_circle
@@ -89,6 +100,47 @@ class ApiController < ActionController::API
     write_circle { |store, row, id| store.change(row, id, input) }
   end
 
+  def save_activity
+    write_circle do |store, row, id|
+      store.change(row, id, input.merge("operation" => "record.save"))
+    end
+  end
+
+  def activity_key
+    write_circle(organizer: true) do |store, row, id|
+      { circle: store.initialize_activity_key(row, id, input["key"]) }
+    end
+  end
+
+  def send_message
+    write_circle do |store, row, id|
+      store.change(row, id, input.merge("operation" => "message.send"))
+    end
+  end
+
+  def public_listings
+    payload = Database.with_connection do |db|
+      PublicationStore.new(db).browse(params[:after], calendar: params[:calendar] == "1")
+    end
+    render json: payload
+  end
+
+  def public_listing
+    render json: Database.with_connection { |db| PublicationStore.new(db).find(params[:key]) }
+  end
+
+  def publish
+    write_circle(organizer: true) do |store, row, id|
+      { circle: store.publish(row, id, params[:key], input) }
+    end
+  end
+
+  def unpublish
+    write_circle(organizer: true) do |store, row, id|
+      { circle: store.unpublish(row, id, params[:key]) }
+    end
+  end
+
   def settings
     write_circle(organizer: true) do |store, row, id, accounts|
       updated = store.settings(row, input)
@@ -98,7 +150,7 @@ class ApiController < ActionController::API
 
   def invite
     write_circle(organizer: true) do |store, row, id|
-      store.new_invite(row["id"], input["role"]).merge(circle: store.view(row, id))
+      store.new_invite(row["id"], input).merge(circle: store.view(row, id))
     end
   end
 
@@ -111,7 +163,7 @@ class ApiController < ActionController::API
 
   def remove_member
     write_circle(organizer: true) do |store, row, id|
-      updated = store.remove_member(row, id, params[:key])
+      updated = store.remove_member(row, id, params[:key], input["rotation"])
       { circle: store.view(updated, id) }
     end
   end
@@ -135,7 +187,7 @@ class ApiController < ActionController::API
 
   def create_account(setup:)
     handle, password = credentials(first_use: true)
-    name = text(input["name"], 60, "Display name", required: true)
+    require!((input.keys & %w[name circleName timeZone]).empty?, 400, "Send encrypted account and circle details.")
     Database.with_connection do |db|
       if setup
         require!(Security.setup_required?(db) && Security.bootstrap_matches?(input["code"]), 403,
@@ -151,11 +203,13 @@ class ApiController < ActionController::API
       require!(Security.setup_required?(db), 409, "First-run setup is already complete.") if setup
       invite = circles.valid_invite(input["code"]) unless setup
       old_session = account_session(db)
-      id = accounts.create(handle, name, hash)
+      id = accounts.create(handle, hash)
+      AccountEncryption.new(db).register(id, input["publicKey"])
+      ProfileStore.new(db).save_account(id, input["profile"])
       selected = if setup
-        circles.create(id, { "name" => input["circleName"], "timeZone" => input["timeZone"] })
+        circles.create(id, input["circle"])
       else
-        circles.use_invite(invite, id)
+        circles.use_invite(invite, id, input)
       end
       [accounts.new_session(id, old_session&.fetch("token")), accounts.user_view(id).merge(selectedCircle: selected)]
     end

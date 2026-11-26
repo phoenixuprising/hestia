@@ -68,6 +68,7 @@ function sidebar(state) {
       ${navLink("#/overview", "Overview", "home", route.page === "overview")}
       ${navLink("#/board", "Aid board", "board", route.page === "board")}
       ${navLink("#/calendar", "Calendar", "calendar", route.page === "calendar")}
+      ${demo ? "" : navLink("#/public", "Public board", "board", false)}
       <p class="nav-label util-label">Utilities</p>
       ${circle.plugins.filter(plugin => plugin.enabled).map(plugin => navLink(appUrl(plugin.id), plugin.name, plugin.icon, utilityId === plugin.id)).join("")}
       ${navLink("#/directory", "Utility directory", "grid", route.page === "directory")}
@@ -75,6 +76,7 @@ function sidebar(state) {
     <div class="sidebar-footer">
       ${navLink("#/members", "Circle settings", "users", route.page === "members")}
       ${demo ? "" : `<button class="nav-link profile-edit" data-action="edit-profile" type="button">${icon("users", 18)}<span>Edit profile</span></button>`}
+      ${demo ? "" : `<button class="nav-link profile-edit" data-action="encryption-key" type="button">${icon("lock", 18)}<span>Encryption key</span></button>`}
       ${navLink("#/privacy", "Privacy", "lock", route.page === "privacy")}
       <div class="profile">
         ${avatar(account.name)}
@@ -376,16 +378,26 @@ function detail(state) {
   const record = recordOf(state, state.route.id);
   if (!record) return empty("board", "This activity is unavailable.", "", '<a class="btn btn-outline" href="#/board">Return to the aid board</a>');
   const plugin = pluginOf(state, record.plugin);
-  const canEdit = state.circle.role === "organizer" || record.author === state.account.id;
+  const canEdit = !record.locked && (state.circle.role === "organizer" || record.author === state.account.id);
   const related = state.circle.records.filter(item => item.id === record.related || item.related === record.id);
   const fields = plugin.fields.filter(field => record.data[field.id] && !["capacity", "goal"].includes(field.id));
   const isTwoColumns = plugin.workflow !== "list";
+  const canPublish = !demo && !record.locked && state.circle.role === "organizer";
+  const publication = state.circle.publications?.find(item => item.recordId === record.id);
   return `<div class="detail-crumb"><a class="text-link" href="${appUrl(plugin.id)}">${esc(plugin.name)}</a><span>/</span><span>Activity details</span></div>
     <div class="detail-title">
       <div>${category(plugin)}<h1>${esc(record.title)}</h1><p class="quiet">Posted by ${esc(nameOf(state, record.author))}</p></div>
       ${canEdit ? `<div class="button-row"><button class="btn btn-outline" data-action="edit" data-id="${esc(record.id)}">Edit activity</button>
       <button class="icon-button bordered" data-action="remove-record" data-id="${esc(record.id)}" aria-label="Remove activity">${icon("trash", 18)}</button></div>` : ""}
     </div>
+    ${canPublish ? `<section class="panel detail-panel">
+      <h2>Public listing</h2>
+      ${publication ? `<p><a class="text-link" href="#/public-listing/${encodeURIComponent(publication.id)}">View public listing</a></p>` : ""}
+      <div class="button-row">
+        <button class="btn btn-outline" data-action="publish" data-id="${esc(record.id)}">${publication ? "Edit public listing" : "Publish listing"}</button>
+        ${publication ? `<button class="btn btn-outline" data-action="unpublish" data-id="${esc(record.id)}">Unpublish</button>` : ""}
+      </div>
+    </section>` : ""}
     <div class="detail-layout${isTwoColumns ? "" : " detail-single"}">
       <div>
         <section class="panel detail-panel">
@@ -401,7 +413,7 @@ function detail(state) {
         </section>
         ${related.length ? `<section class="panel detail-panel related"><h2>Related activities</h2>${related.map(item => `<a class="related-row" href="${activityUrl(item.id)}">${categoryIcon(pluginOf(state, item.plugin), 17)}${esc(item.title)}</a>`).join("")}</section>` : ""}
       </div>
-      ${commitmentPanel(state, record, plugin)}
+      ${record.locked ? `<div class="button-row"><button class="btn btn-outline" data-action="encryption-key">Unlock encryption</button></div>` : commitmentPanel(state, record, plugin)}
     </div>`;
 }
 
@@ -422,7 +434,10 @@ export function chatLog(state, plugin) {
 }
 
 function chat(state, plugin) {
-  return pageHeading(plugin.name, "A group conversation for " + state.circle.name + ".", "", categoryIcon(plugin, 25)) +
+  const keyButton = demo ? "" : `<button class="btn btn-outline" data-action="encryption-key">
+    ${state.messagesUnlocked ? "Back up encryption key" : "Unlock chat"}
+  </button>`;
+  return pageHeading(plugin.name, "A group conversation for " + state.circle.name + ".", keyButton, categoryIcon(plugin, 25)) +
     `<section class="panel chat-panel">
       <div class="chat-log" id="chat-log" aria-label="Conversation history">${chatLog(state, plugin)}</div>
       <form data-form="message" data-id="${esc(plugin.id)}" class="chat-compose">
@@ -477,7 +492,7 @@ function privacy() {
     `<div class="privacy-stack">
       ${demo ? `<section class="panel detail-panel"><h2>Browser-only demo</h2><p>Demo changes are stored in this browser. Use sample details as you explore. A self-hosted instance enables real accounts, invitations, and group messages.</p></section>` : ""}
       <section class="panel detail-panel"><h2>Access</h2><p>Organizers create single-use invitations. Members sign in with a username and password and choose the display name shown to the circle. Activities and messages are visible to members of that circle.</p></section>
-      <section class="panel detail-panel"><h2>Data on your server</h2><p>Your self-hosted instance stores records and group messages in its SQLite database. The server operator can read that database. Messages use membership-based access and do not have end-to-end encryption.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
+      <section class="panel detail-panel"><h2>Data on your server</h2><p>Browsers encrypt new chat text, activity details, display names, and circle settings. The server can see usernames, membership, pledge amounts, and the data it needs to enforce signup limits. Keep a backup of your encryption key to open encrypted content on another device.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
     </div>`;
 }
 
@@ -490,12 +505,41 @@ export function renderWorkspace(state) {
   </div>`;
 }
 
+export function renderPublic({ page, listings, next, loading, error }, signedIn) {
+  const calendar = page === "public-calendar";
+  const detail = page === "public-listing";
+  const title = detail ? listings[0]?.title ?? "Public listing" : calendar ? "Public calendar" : "Public board";
+  const entries = listings.map(listing => {
+    const date = listing.date ? fullDate(listing.date) + (listing.time ? " · " + hour(listing.time) + " local time" : "") : "";
+    return `<article class="${detail ? "" : "panel detail-panel"}">
+      ${detail ? "" : `<h2><a class="text-link" href="#/public-listing/${encodeURIComponent(listing.id)}">${esc(listing.title)}</a></h2>`}
+      ${date ? `<p class="quiet">${esc(date)}</p>` : ""}
+      ${listing.summary ? `<p class="preserve">${esc(listing.summary)}</p>` : ""}
+    </article>`;
+  }).join("");
+  return `<div class="account-shell">${brand()}<main id="main" class="account-card panel">
+    <nav class="button-row" aria-label="Public pages">
+      <a class="btn btn-link" href="#/public" ${page === "public" ? 'aria-current="page"' : ""}>Public board</a>
+      <a class="btn btn-link" href="#/public-calendar" ${calendar ? 'aria-current="page"' : ""}>Public calendar</a>
+      <a class="btn btn-link" href="#/overview">${signedIn ? "Workspace" : "Sign in"}</a>
+    </nav>
+    <h1>${esc(title)}</h1>
+    <div class="privacy-stack">${entries}</div>
+    ${loading ? '<p role="status">Loading public listings…</p>' : ""}
+    ${error ? `<p role="alert">${esc(error)}</p>` : ""}
+    ${!listings.length && !error && !loading ? '<p>No public listings.</p>' : ""}
+    ${next && !loading ? '<button class="btn btn-outline" data-action="more-public">Load more</button>' : ""}
+  </main></div>`;
+}
+
 export function renderAccount(state) {
   if (state.account) return `<div class="account-shell">${brand()}<main class="account-card panel" id="main">
     <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
     <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
     <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
+    <a class="btn btn-link" href="#/public">Public board</a>
     <button class="btn btn-outline" data-action="edit-profile">Edit profile</button>
+    <button class="btn btn-outline" data-action="encryption-key">Encryption key</button>
     <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
 
   const mode = state.authMode || (state.needsSetup ? "setup" : state.inviteCode ? "register" : "login");
@@ -517,5 +561,6 @@ export function renderAccount(state) {
       <button type="submit" class="btn btn-primary">${setup ? "Create circle" : register ? "Join circle" : "Sign in"}</button>
     </form>
     ${setup ? "" : `<button class="btn btn-link" data-action="auth-mode" data-id="${register ? "login" : "register"}">${register ? "Already have an account? Sign in" : "Join with an invite"}</button>`}
+    ${demo ? "" : '<a class="btn btn-link" href="#/public">Public board</a>'}
   </main></div>`;
 }

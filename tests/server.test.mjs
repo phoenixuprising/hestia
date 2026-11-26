@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { todayIn } from "../web/common/domain.mjs";
+import { createMessageIdentity, decryptAccountProfile, decryptMessage, encryptAccountProfile, encryptMessage, importMessageIdentity } from "../web/message-encryption.mjs";
+import { acceptInvitation, decryptActivity, decryptCircleSettings, decryptMemberProfile, encryptActivity, encryptCircleSettings, encryptMemberProfile, makeInvitation, newActivityKey, unwrapActivityKey, wrapActivityKey } from "../web/activity-encryption.mjs";
 
 const exec = promisify(execFile);
 
@@ -73,10 +75,34 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
 
   assert.equal((await api("session")).needsSetup, true);
   const ownerInput = { code: setupCode, handle: "rowan", name: "Rowan", password, circleName: "Neighborhood Circle", timeZone };
-  await api("setup", { body: { ...ownerInput, code: "wrong" }, status: 403 });
-  const setup = await api("setup", { body: ownerInput });
+  const ownerIdentity = await createMessageIdentity();
+  const ownerMessageKey = await importMessageIdentity(ownerIdentity.privateKey, ownerIdentity.publicKey);
+  let activityKey = await newActivityKey();
+  async function circleInput(name, recipient, key, displayName, zone = timeZone) {
+    const id = crypto.randomUUID();
+    return {
+      id, key: await wrapActivityKey(id, 1, key, recipient),
+      settings: await encryptCircleSettings(id, 1, { name, timeZone: zone }, key),
+      memberProfile: await encryptMemberProfile(id, 1, recipient, displayName, key)
+    };
+  }
+  const encryptedSetup = await circleInput(ownerInput.circleName, ownerIdentity.publicKey, activityKey, "Rowan Fixture", "Pacific/Auckland");
+  const setupInput = {
+    code: setupCode, handle: "rowan", password, publicKey: ownerIdentity.publicKey, circle: encryptedSetup,
+    profile: await encryptAccountProfile("rowan", "Rowan Fixture", ownerIdentity.publicKey)
+  };
+  await api("setup", { body: { ...setupInput, code: "wrong" }, status: 403 });
+  const setup = await api("setup", { body: setupInput });
   const owner = setup.cookie;
   const base = "circles/" + setup.selectedCircle;
+  assert.equal(setup.circles[0].name, "Encrypted circle");
+  assert.equal((await decryptCircleSettings(encryptedSetup.id, setup.circles[0].encryptedSettings, activityKey)).name, ownerInput.circleName);
+
+  async function encryptedPost(circle, author, body) {
+    const message = { id: crypto.randomUUID(), plugin: "messages", author, body };
+    const envelope = await encryptMessage(circle.id, message, circle.recipientKeys);
+    return { id: message.id, plugin: message.plugin, envelope };
+  }
 
   const seed = handle => exec("bin/seed", [handle], {
     env: { ...process.env, DB_PATH: path.join(dir, "test.sqlite") }
@@ -102,51 +128,115 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   assert.equal(activity.progress.participants.length, 3);
   assert.ok(activity.progress.participants.every(id => fixture.members.some(member => member.id === id)));
   assert.ok(fixture.records.some(record => record.id === activity.related));
-  await api(sampleRoute + "/change", { cookie: owner, body: { operation: "message.send", plugin: "messages", body: "Keep this edit." } });
+  const fixturePost = await encryptedPost(fixture, setup.account.id, "Keep this edit.");
+  await api(sampleRoute + "/send-message", { cookie: owner, body: fixturePost });
   const rerun = await seed("rowan");
   assert.match(rerun.stdout, /already exists/);
   assert.equal((await api("session", { cookie: owner })).circles.length, 2);
-  assert.equal((await api(sampleRoute, { cookie: owner })).messages.at(-1).body, "Keep this edit.");
+  const seededCircle = await api(sampleRoute, { cookie: owner });
+  assert.equal(await decryptMessage(seededCircle.id, seededCircle.messages.at(-1), ownerMessageKey), "Keep this edit.");
   assert.equal((await api(base, { cookie: owner })).records.length, 0);
 
-  await api("setup", { body: ownerInput, status: 403 });
+  await api("setup", { body: setupInput, status: 403 });
   await api(base, { status: 401 });
   await api(base + "/invite", { cookie: owner, body: { role: "member" }, site: "http://example.org", status: 403 });
-  const invite = await api(base + "/invite", { cookie: owner, body: { role: "member" } });
-  const register = { code: invite.code, handle: "mara", name: "Mara", password };
+  const memberIdentity = await createMessageIdentity();
+  const memberMessageKey = await importMessageIdentity(memberIdentity.privateKey, memberIdentity.publicKey);
+  const { secret, ...invitation } = await makeInvitation(setup.selectedCircle, { 1: activityKey });
+  const invite = await api(base + "/invite", { cookie: owner, body: { role: "member", ...invitation } });
+  const packet = await api("invite-keys", { body: { code: invite.code } });
+  assert.equal(JSON.stringify(packet).includes(secret), false);
+  const activityKeys = await acceptInvitation(packet, secret, memberIdentity.publicKey);
+  const register = {
+    code: invite.code, handle: "mara", password, activityKeys, publicKey: memberIdentity.publicKey,
+    memberProfile: await encryptMemberProfile(setup.selectedCircle, 1, memberIdentity.publicKey, "Mara Fixture", activityKey),
+    profile: await encryptAccountProfile("mara", "Mara Fixture", memberIdentity.publicKey)
+  };
   const joined = await api("register", { body: register });
   const member = joined.cookie;
+  await api("account-encryption-key", { cookie: member, body: { publicKey: ownerIdentity.publicKey }, status: 409 });
   await api("profile", { body: { name: "Mara Updated" }, status: 401 });
   await api("profile", { cookie: member, body: { name: "Mara Updated" }, site: "http://example.org", status: 403 });
   await api("profile", { cookie: member, body: { name: "   " }, status: 400 });
   await api("profile", { cookie: member, body: { name: "Mara Updated", handle: "rowan" }, status: 400 });
   await api("profile", { cookie: member, body: { name: "Mara Updated", userId: "rowan-id" }, status: 400 });
-  const updatedProfile = await api("profile", { cookie: member, body: { name: " Mara Updated " } });
-  assert.equal(updatedProfile.account.name, "Mara Updated");
+  const changedName = "Mara Updated";
+  const updatedProfile = await api("profile", { cookie: member, body: {
+    profile: await encryptAccountProfile("mara", changedName, memberIdentity.publicKey),
+    circles: {
+      [setup.selectedCircle]: await encryptMemberProfile(setup.selectedCircle, 1, memberIdentity.publicKey, changedName, activityKey)
+    }
+  } });
+  assert.notEqual(updatedProfile.account.name, changedName);
+  assert.equal(await decryptAccountProfile("mara", updatedProfile.account.profile, memberMessageKey), changedName);
   assert.equal(updatedProfile.account.handle, "mara");
-  assert.equal((await api(base, { cookie: owner })).members.find(item => item.id === updatedProfile.account.id).name, "Mara Updated");
+  const updatedMember = (await api(base, { cookie: owner })).members.find(item => item.id === updatedProfile.account.id);
+  assert.notEqual(updatedMember.name, changedName);
+  assert.equal(await decryptMemberProfile(setup.selectedCircle, updatedMember.encryptedProfile, memberIdentity.publicKey, activityKey), changedName);
   await api("login", { body: { handle: "mara", password } });
   await api(sampleRoute, { cookie: member, status: 404 });
   await api("register", { body: { ...register, handle: "another" }, status: 400 });
   await api(base + "/invite", { cookie: member, body: { role: "member" }, status: 403 });
 
-  const other = await api("circles", { cookie: member, body: { name: "Another circle", timeZone } });
+  const otherInput = await circleInput("Another circle", memberIdentity.publicKey, await newActivityKey(), changedName);
+  const other = await api("circles", { cookie: member, body: otherInput });
   await api("circles/" + other.selectedCircle, { cookie: owner, status: 404 });
   await api("circles/" + other.selectedCircle + "/change", { cookie: owner, body: { operation: "message.send" }, status: 404 });
 
   const change = (body, cookie = owner, status = 200) => api(base + "/change", { body, cookie, status });
-  const save = (plugin, title, data, extra = {}) => change({ operation: "record.save", plugin, title, data, ...extra });
-  const train = await save("meal-trains", "Dinner delivery", { date: "2026-12-01", endDate: "2026-12-03" });
-  const takeDate = { operation: "commitment.set", id: train.id, active: true, slot: "2026-12-01" };
+  async function activityPayload(pluginId, title, data, extra = {}) {
+    const circle = await api(base, { cookie: owner });
+    const plugin = circle.plugins.find(item => item.id === pluginId);
+    const previous = circle.records.find(record => record.id === extra.id);
+    if (previous?.content) Object.assign(previous, await decryptActivity(circle.id, previous, activityKey));
+    return encryptActivity(circle, plugin, { title, data, ...extra }, activityKey);
+  }
+  const save = async (...values) => api(base + "/save-activity", { cookie: owner, body: await activityPayload(...values) });
+  await change({ operation: "record.save", plugin: "events", title: "Plaintext is rejected." }, owner, 400);
+  const firstDelivery = "2027-12-01";
+  const train = await save("meal-trains", "Dinner delivery", { date: firstDelivery, endDate: "2027-12-03" });
+  const wireTrain = train.circle.records.find(item => item.id === train.id);
+  const openedTrain = await decryptActivity(setup.selectedCircle, wireTrain, activityKey);
+  assert.equal(wireTrain.data.date, undefined);
+  const takeDate = { operation: "commitment.set", id: train.id, active: true, slot: openedTrain.slotMap[firstDelivery] };
   const doubleBooking = await Promise.all([
     fetch(origin + "/api/" + base + "/change", { method: "POST", headers: { Cookie: owner, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(takeDate) }),
     fetch(origin + "/api/" + base + "/change", { method: "POST", headers: { Cookie: member, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(takeDate) })
   ]);
   assert.deepEqual(doubleBooking.map(res => res.status).sort(), [200, 409]);
   for (const res of doubleBooking) await res.json();
+  const dropBookedDay = await activityPayload("meal-trains", "Dinner delivery", {
+    date: "2027-12-02", endDate: "2027-12-04"
+  }, { id: train.id });
+  await api(base + "/save-activity", { cookie: owner, body: dropBookedDay, status: 409 });
+  const updatedTrain = await save("meal-trains", "Dinner delivery", {
+    date: firstDelivery, endDate: "2027-12-04"
+  }, { id: train.id });
+  const revisedTrain = updatedTrain.circle.records.find(record => record.id === train.id);
+  assert.equal(revisedTrain.data.slots[0], takeDate.slot);
+  assert.equal(revisedTrain.progress.slots[0].filled, true);
 
   const plan = await save("meal-plans", "Soup for 20", { menu: "Soup", recipe: "https://mealie.example.org/recipes/soup" });
   const shift = await save("cooking", "Kitchen prep", { date: "2026-12-03", capacity: "1" }, { related: plan.id });
+  const publishRoute = base + "/publish/" + shift.id;
+  const publicCopy = { title: "Help in the kitchen", summary: "Bring an apron.", date: "2026-12-03" };
+  assert.deepEqual((await api("public-listings")).listings, []);
+  await api(publishRoute, { body: publicCopy, status: 401 });
+  await api(publishRoute, { cookie: member, body: publicCopy, status: 403 });
+  await api(publishRoute, { cookie: owner, body: { ...publicCopy, attendees: ["private"] }, status: 400 });
+  const published = await api(publishRoute, { cookie: owner, body: publicCopy });
+  const listingId = published.circle.publications.find(item => item.recordId === shift.id).id;
+  assert.notEqual(listingId, shift.id);
+  const expected = { id: listingId, ...publicCopy, time: "" };
+  assert.deepEqual((await api("public-listings")).listings, [expected]);
+  assert.deepEqual((await api("public-listings?calendar=1")).listings, [expected]);
+  assert.deepEqual(await api("public-listings/" + listingId), { ...expected, cookie: undefined });
+  assert.equal((await api(base, { cookie: member })).publications, undefined);
+  await api(publishRoute, { cookie: owner, body: { title: "Kitchen volunteers" } });
+  assert.equal((await api("public-listings/" + listingId)).title, "Kitchen volunteers");
+  assert.deepEqual((await api("public-listings?calendar=1")).listings, []);
+  await api(base + "/unpublish/" + shift.id, { cookie: owner, body: {} });
+  await api("public-listings/" + listingId, { status: 404 });
   const join = { operation: "commitment.set", id: shift.id, active: true };
   await change(join, member);
   await change(join, member);
@@ -162,6 +252,12 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   const fundProgress = (await api(base, { cookie: owner })).records.find(record => record.id === fund.id).progress;
   assert.equal(fundProgress.amount, 5025);
   assert.equal(fundProgress.mine, 0);
+  const memberCircle = await api(base, { cookie: member });
+  const memberKey = await unwrapActivityKey(memberCircle.id, 1, memberCircle.activityKeys[1], memberMessageKey);
+  const privatePlan = memberCircle.records.find(record => record.id === plan.id);
+  assert.equal(privatePlan.title, undefined);
+  assert.deepEqual(privatePlan.data, {});
+  assert.equal((await decryptActivity(memberCircle.id, privatePlan, memberKey)).data.menu, "Soup");
 
   const catalog = (await api(base, { cookie: owner })).plugins;
   assert.equal(catalog.find(plugin => plugin.id === "tool-library").enabled, false);
@@ -170,17 +266,62 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   await change(tool);
   const tools = await save("tool-library", "Loan a drill", { equipment: "16 V driver", capacity: "1" });
   assert.ok(tools.id);
+  await api(base + "/publish/" + tools.id, { cookie: owner, body: { title: "Tools to borrow" } });
   const hidden = await change({ ...tool, enabled: false });
   assert.ok(!hidden.circle.records.find(record => record.id === tools.id));
+  assert.deepEqual((await api("public-listings")).listings, []);
   assert.ok((await change(tool)).circle.records.find(record => record.id === tools.id));
+  await api(base + "/publish/" + tools.id, { cookie: owner, body: { title: "Tools to borrow" } });
+  await change({ operation: "record.remove", id: tools.id });
+  assert.deepEqual((await api("public-listings")).listings, []);
 
-  const post = { operation: "message.send", plugin: "messages", body: "A sample message for the circle." };
-  const sent = await change(post, member);
+  const clear = "A private message for the circle.";
+  await change({ operation: "message.send", id: crypto.randomUUID(), plugin: "messages", body: clear }, member, 400);
+  const encrypted = await encryptedPost(await api(base, { cookie: member }), joined.account.id, clear);
+  await api(base + "/send-message", { cookie: member, body: encrypted });
+  const encodedCircle = await api(base, { cookie: member });
+  const mine = encodedCircle.messages.find(item => item.id === encrypted.id);
+  assert.equal(await decryptMessage(encodedCircle.id, mine, memberMessageKey), clear);
+  await assert.rejects(decryptMessage(encodedCircle.id, { ...mine, id: crypto.randomUUID() }, memberMessageKey));
+  assert.equal(mine.envelope.keys, undefined);
+  assert.equal(mine.body, undefined);
   await change({ operation: "record.remove", id: train.id }, member, 403);
   await stop();
+  const bytes = await readFile(path.join(dir, "test.sqlite"));
+  assert.ok(!bytes.includes(clear));
+  assert.ok(!bytes.includes("Soup for 20"));
+  assert.ok(!bytes.includes("mealie.example.org"));
+  assert.ok(!bytes.includes(ownerInput.circleName));
+  assert.ok(!bytes.includes("Pacific/Auckland"));
+  assert.ok(!bytes.includes(firstDelivery));
+  assert.ok(!bytes.includes(changedName));
+  assert.ok(!bytes.includes("Rowan Fixture"));
   await start();
-  assert.equal((await api(base, { cookie: owner })).messages.find(item => item.id === sent.id).body, post.body);
-  await api(base + "/remove-member/" + joined.account.id, { cookie: owner, body: {} });
+  const ownerCircle = await api(base, { cookie: owner });
+  const received = ownerCircle.messages.find(item => item.id === encrypted.id);
+  assert.equal(await decryptMessage(ownerCircle.id, received, ownerMessageKey), clear);
+  await assert.rejects(decryptMessage(ownerCircle.id, received, memberMessageKey));
+  const stalePost = await encryptedPost(ownerCircle, setup.account.id, "Before the membership changed.");
+  const staleActivity = await activityPayload("events", "Submitted with the old key", { date: "2026-12-10", capacity: "2" });
+  const preRemoval = await api(base + "/invite", { cookie: owner, body: { role: "member", ...invitation } });
+  await api(base + "/remove-member/" + joined.account.id, { cookie: owner, body: {}, status: 409 });
+  const nextActivityKey = await newActivityKey();
+  const share = await wrapActivityKey(ownerCircle.id, 2, nextActivityKey, ownerIdentity.publicKey);
+  await api(base + "/remove-member/" + joined.account.id, {
+    cookie: owner, body: { rotation: { previousEpoch: 1, shares: { [setup.account.id]: share } } }
+  });
+  activityKey = nextActivityKey;
+  await api("invite-keys", { body: { code: preRemoval.code }, status: 400 });
+  await api(base + "/save-activity", { cookie: owner, body: staleActivity, status: 409 });
+  const afterRemoval = await save("events", "After key rotation", { date: "2026-12-10", capacity: "2" });
+  const newActivity = afterRemoval.circle.records.find(record => record.id === afterRemoval.id);
+  assert.equal(newActivity.content.epoch, 2);
+  await assert.rejects(decryptActivity(ownerCircle.id, newActivity, memberKey));
+  await api(base + "/send-message", { cookie: owner, body: stalePost, status: 409 });
+  const remaining = await api(base, { cookie: owner });
+  const newPost = await encryptedPost(remaining, setup.account.id, "After the membership changed.");
+  assert.deepEqual(Object.keys(newPost.envelope.keys), [setup.account.id]);
+  await api(base + "/send-message", { cookie: owner, body: newPost });
   await api(base, { cookie: member, status: 404 });
   assert.equal((await api(base, { cookie: owner })).records.find(record => record.id === shift.id).progress.count, 0);
   const login = await api("login", { body: { handle: "rowan", password } });

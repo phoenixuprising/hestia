@@ -162,6 +162,15 @@ export function workspaceView(workspace, plugins, member, members) {
   };
 }
 
+export function activityFields(fields, input) {
+  return Object.fromEntries(fields.map(field => {
+    const max = field.type === "textarea" ? 3000 : field.type === "url" ? 500 : 240;
+    const value = textValue(input[field.id], max, field.label, field.required);
+    const read = fieldReaders[field.type];
+    return [field.id, value && read ? read(value, field.label, field) : value];
+  }));
+}
+
 function saveRecord(workspace, plugins, member, input, clock) {
   const plugin = activePlugin(workspace, plugins, input.plugin);
   assert(plugin.workflow !== "chat", 400, "Use the conversation to send a message.");
@@ -173,12 +182,7 @@ function saveRecord(workspace, plugins, member, input, clock) {
     assert(workspace.records.length < 1500, 409, "The circle has reached its activity limit. Remove an older activity to make space.");
   }
   assert(input.data && typeof input.data === "object" && !Array.isArray(input.data), 400, "Activity fields are required.");
-  const data = Object.fromEntries(plugin.fields.map(field => {
-    const max = field.type === "textarea" ? 3000 : field.type === "url" ? 500 : 240;
-    const value = textValue(input.data[field.id], max, field.label, field.required);
-    const read = fieldReaders[field.type];
-    return [field.id, value && read ? read(value, field.label, field) : value];
-  }));
+  const data = activityFields(plugin.fields, input.data);
   const claims = existing ? workspace.commitments.filter(item => item.record === existing.id) : [];
   if (plugin.workflow === "slots") {
     const days = dateSlots(data.date, data.endDate);
