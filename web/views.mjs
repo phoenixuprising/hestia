@@ -74,11 +74,12 @@ function sidebar(state) {
     </nav>
     <div class="sidebar-footer">
       ${navLink("#/members", "Circle settings", "users", route.page === "members")}
+      ${demo ? "" : `<button class="nav-link profile-edit" data-action="edit-profile" type="button">${icon("users", 18)}<span>Edit profile</span></button>`}
       ${navLink("#/privacy", "Privacy", "lock", route.page === "privacy")}
       <div class="profile">
         ${avatar(account.name)}
         <span class="profile-label"><strong>${esc(account.name)}</strong><small>${circle.role === "organizer" ? "Organizer" : "Member"}</small></span>
-        ${demo ? "" : `<button class="btn btn-link" data-action="edit-profile">Edit profile</button><button class="icon-button" data-action="logout" aria-label="Sign out" title="Sign out">${icon("logout", 17)}</button>`}
+        ${demo ? "" : `<button class="icon-button" data-action="logout" aria-label="Sign out" title="Sign out">${icon("logout", 17)}</button>`}
       </div>
     </div>
   </aside>`;
