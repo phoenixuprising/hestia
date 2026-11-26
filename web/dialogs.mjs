@@ -68,14 +68,6 @@ export function activityForm(state, plugin, record) {
     </form>`, "Visible to members of " + state.circle.name + ".");
 }
 
-export function profileForm(account) {
-  return frame("Edit profile", `<form data-form="profile" class="form-stack">
-    <label class="field"><span>Display name</span><input name="name" value="${esc(account.name)}" maxlength="60" autocomplete="nickname" required autofocus></label>
-    <label class="field"><span>Username</span><input value="${esc(account.handle)}" readonly></label>
-    ${finish("Save profile")}
-  </form>`, "Your display name is shared with your circle members.");
-}
-
 export function circleForm(circle) {
   const initialZone = circle?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   return frame(circle ? "Edit circle details" : "Create a circle",

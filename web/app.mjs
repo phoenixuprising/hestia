@@ -1,6 +1,6 @@
 import { demo } from "./config.mjs";
 import { cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderWorkspace } from "./views.mjs";
-import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, profileForm } from "./dialogs.mjs";
+import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm } from "./dialogs.mjs";
 
 const app = document.querySelector("#app");
 const modal = document.querySelector("#modal");
@@ -67,8 +67,8 @@ function handleRoute() {
   const oldPage = state.route.page;
   const oldId = state.route.id;
   if (location.hash === "#main") return;
-  const valid = ["overview", "board", "calendar", "utility", "activity", "directory", "members", "privacy"].includes(page);
-  state.route = { page: valid ? page : "overview", id };
+  const valid = ["overview", "board", "calendar", "utility", "activity", "directory", "members", "privacy", "user-settings"].includes(page);
+  state.route = { page: valid && (!demo || page !== "user-settings") && (page !== "user-settings" || state.account) ? page : "overview", id };
   if (oldPage !== state.route.page || oldId !== id) {
     state.query = "";
     window.scrollTo(0, 0);
@@ -225,7 +225,6 @@ function inviteCode(value) {
 const actions = {
   menu: toggleMenu,
   close: closeModal,
-  "edit-profile": () => { if (!demo && state.account) showModal(profileForm(state.account)); },
   new() {
     const plugin = state.route.page === "utility" ? pluginOf(state, state.route.id) : null;
     if (plugin?.enabled && plugin.workflow !== "chat") showModal(activityForm(state, plugin));
@@ -347,14 +346,13 @@ const forms = {
     await fillFromSession(result);
   },
   async profile(_form, values) {
-    const session = await request("/api/profile", { name: values.name });
+    const session = await request("/api/profile", { name: values.name, email: values.email });
     const circleId = state.circle?.id;
     state.account = session.account;
     state.circles = session.circles;
     if (circleId) state.circle = await request("/api/circles/" + encodeURIComponent(circleId));
-    closeModal();
     render();
-    note("Profile updated.");
+    note("Account settings updated.");
   },
   async activity(form, values) {
     const { plugin, id } = form.dataset;

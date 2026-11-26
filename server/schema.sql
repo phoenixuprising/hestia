@@ -2,7 +2,8 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   handle TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
-  password TEXT NOT NULL
+  password TEXT NOT NULL,
+  email TEXT CHECK(email IS NULL OR length(email) <= 254)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS circles (

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
@@ -8,12 +11,46 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { todayIn } from "../web/common/domain.mjs";
+import { openDatabase } from "../server/database.mjs";
 
 const exec = promisify(execFile);
 
 const setupCode = "test-only-configured-bootstrap";
 const password = "fixture password for tests only";
 const timeZone = "America/Denver";
+
+test("email migration upgrades legacy users atomically without losing users or sessions", async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "common-ground-migration-"));
+  const databasePath = path.join(dir, "legacy.sqlite");
+  const db = new DatabaseSync(databasePath);
+  const schema = readFileSync(new URL("../server/schema.sql", import.meta.url), "utf8")
+    .replace(/  password TEXT NOT NULL,\n  email TEXT CHECK\(email IS NULL OR length\(email\) <= 254\)/, "  password TEXT NOT NULL");
+  db.exec(schema);
+  const token = "legacy-session-token";
+  const digest = createHash("sha256").update(token).digest("hex");
+  db.prepare("INSERT INTO users (id,handle,name,password) VALUES (?,?,?,?)").run("legacy-user", "legacy", "Legacy User", "hash");
+  db.prepare("INSERT INTO sessions (token,user_id,expires_at) VALUES (?,?,?)").run(digest, "legacy-user", Date.now() + 60000);
+  db.close();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const previousPath = process.env.DB_PATH;
+  process.env.DB_PATH = databasePath;
+  const upgraded = openDatabase();
+  try {
+    assert.ok(upgraded.prepare("PRAGMA table_info(users)").all().some(column => column.name === "email"));
+    const user = upgraded.prepare("SELECT id,handle,name,email FROM users").get();
+    assert.equal(user.id, "legacy-user");
+    assert.equal(user.handle, "legacy");
+    assert.equal(user.name, "Legacy User");
+    assert.equal(user.email, null);
+    assert.equal(upgraded.prepare("SELECT token,user_id FROM sessions").get().token, digest);
+    assert.equal(upgraded.prepare("SELECT count(*) AS count FROM sessions").get().count, 1);
+  } finally {
+    upgraded.close();
+    if (previousPath === undefined) delete process.env.DB_PATH;
+    else process.env.DB_PATH = previousPath;
+  }
+});
 
 test("circle access, commitments, installed plugins, and persisted messages", { timeout: 20000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "common-ground-test-"));
@@ -63,10 +100,11 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   }
 
   assert.equal((await api("session")).needsSetup, true);
-  const ownerInput = { code: setupCode, handle: "rowan", name: "Rowan", password, circleName: "Neighborhood Circle", timeZone };
+  const ownerInput = { code: setupCode, handle: "rowan", name: "Rowan", password, email: "rowan@example.test", circleName: "Neighborhood Circle", timeZone };
   await api("setup", { body: { ...ownerInput, code: "wrong" }, status: 403 });
   const setup = await api("setup", { body: ownerInput });
   const owner = setup.cookie;
+  assert.equal(setup.account.email, "rowan@example.test");
   const base = "circles/" + setup.selectedCircle;
 
   const seed = handle => exec(process.execPath, ["server/seed.mjs", handle], {
@@ -105,17 +143,25 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   await api(base + "/invite", { cookie: owner, body: { role: "member" }, site: "http://example.org", status: 403 });
   const invite = await api(base + "/invite", { cookie: owner, body: { role: "member" } });
   const register = { code: invite.code, handle: "mara", name: "Mara", password };
+  await api("register", { body: { ...register, email: "invalid" }, status: 400 });
   const joined = await api("register", { body: register });
   const member = joined.cookie;
+  assert.equal(joined.account.email, null);
   await api("profile", { body: { name: "Mara Updated" }, status: 401 });
   await api("profile", { cookie: member, body: { name: "Mara Updated" }, site: "http://example.org", status: 403 });
   await api("profile", { cookie: member, body: { name: "   " }, status: 400 });
   await api("profile", { cookie: member, body: { name: "Mara Updated", handle: "rowan" }, status: 400 });
   await api("profile", { cookie: member, body: { name: "Mara Updated", userId: "rowan-id" }, status: 400 });
-  const updatedProfile = await api("profile", { cookie: member, body: { name: " Mara Updated " } });
+  await api("profile", { cookie: member, body: { email: "not-an-email" }, status: 400 });
+  const updatedProfile = await api("profile", { cookie: member, body: { name: " Mara Updated ", email: "  mara@example.test  " } });
+  assert.equal(updatedProfile.account.email, "mara@example.test");
   assert.equal(updatedProfile.account.name, "Mara Updated");
   assert.equal(updatedProfile.account.handle, "mara");
-  assert.equal((await api(base, { cookie: owner })).members.find(item => item.id === updatedProfile.account.id).name, "Mara Updated");
+  const memberList = (await api(base, { cookie: owner })).members;
+  assert.equal(memberList.find(item => item.id === updatedProfile.account.id).name, "Mara Updated");
+  assert.ok(memberList.every(item => !Object.hasOwn(item, "email")));
+  assert.equal((await api("profile", { cookie: member, body: { email: "new@example.test" } })).account.email, "new@example.test");
+  assert.equal((await api("profile", { cookie: member, body: { email: "   " } })).account.email, null);
   await api("login", { body: { handle: "mara", password } });
   await api(sampleRoute, { cookie: member, status: 404 });
   await api("register", { body: { ...register, handle: "another" }, status: 400 });
