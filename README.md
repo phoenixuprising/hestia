@@ -48,6 +48,24 @@ npm start
 
 SQLite uses WAL. Back up the Compose volume while the app is stopped, or use SQLite’s online backup command against the live database. Store backups privately and test restoring a copy before migrating an instance.
 
+## Load sample data
+
+After completing setup, run this from the project directory with an existing username:
+
+```sh
+npm run seed -- your-username
+```
+
+For Docker Compose, with the app running:
+
+```sh
+docker compose exec app node server/seed.mjs your-username
+```
+
+If you run Node directly with a custom DB_PATH, use that same setting for the seed command. Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, and messages from the browser demo. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
+
+The command creates one sample circle per username. Rerunning it preserves the circle, including any edits and its original dates.
+
 ## Data and access
 
 - Accounts use a username, password, and display name. The app requires no email, phone number, or third-party identity.

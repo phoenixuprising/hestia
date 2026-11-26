@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { builtins, validatePlugin } from "../web/common/plugins.mjs";
 import {
   assert, changeWorkspace, circleInfo, newWorkspace, RequestError, textValue, workspaceView
 } from "../web/common/domain.mjs";
 import { digest, handleFrom, hashPassword, matchPassword, opaqueToken, passwordFrom, throttle, tokensMatch } from "./security.mjs";
+
+import { openDatabase, transaction } from "./database.mjs";
 
 process.umask(0o077);
 
@@ -34,11 +35,7 @@ if (existsSync(pluginDirectory)) {
   }
 }
 
-const databasePath = path.resolve(process.env.DB_PATH || "data/common-ground.sqlite");
-mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
-const db = new DatabaseSync(databasePath);
-db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
-db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+const db = openDatabase();
 
 const clock = { id: randomUUID, now: () => new Date().toISOString() };
 const day = 86400000;
@@ -49,18 +46,6 @@ const bootstrap = setupRequired() ? process.env.BOOTSTRAP_TOKEN || opaqueToken()
 if (bootstrap) {
   if (bootstrap.length < 24) throw new Error("BOOTSTRAP_TOKEN must be at least 24 characters.");
   if (!process.env.BOOTSTRAP_TOKEN) console.log("First-run setup code: " + bootstrap);
-}
-
-function transaction(run) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const value = run();
-    db.exec("COMMIT");
-    return value;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
 }
 
 function sessionFor(req) {
@@ -74,7 +59,7 @@ function sessionFor(req) {
 
 function setSession(res, id, previousToken) {
   const token = opaqueToken();
-  transaction(() => {
+  transaction(db, () => {
     db.prepare("DELETE FROM sessions WHERE expires_at<=? OR token=?").run(Date.now(), previousToken ?? "");
     db.prepare("INSERT INTO sessions (token,user_id,expires_at) VALUES (?,?,?)").run(digest(token), id, Date.now() + day * sessionDays);
   });
@@ -175,7 +160,7 @@ async function accountAction(res, session, input, action) {
     validInvite(input.code);
   }
   const hash = await hashPassword(password);
-  const { userId, selectedCircle } = transaction(() => {
+  const { userId, selectedCircle } = transaction(db, () => {
     if (action === "setup") assert(setupRequired(), 409, "First-run setup is already complete.");
     const invite = action === "register" ? validInvite(input.code) : null;
     const userId = newUser(handle, name, hash);
@@ -206,7 +191,7 @@ async function readJson(req) {
 }
 
 function changeCircle(circleId, user, input, action, key) {
-  return transaction(() => {
+  return transaction(db, () => {
     const circle = memberOf(circleId, user.id);
     if (action === "change" && !key) {
       const workspace = JSON.parse(circle.workspace);
@@ -274,11 +259,11 @@ async function api(req, res, parts) {
   }
   if (root === "accept-invite" && parts.length === 1) {
     throttle("invite:" + session.id, 12, 15 * 60000);
-    const selectedCircle = transaction(() => useInvite(validInvite(input.code), session.id));
+    const selectedCircle = transaction(db, () => useInvite(validInvite(input.code), session.id));
     return { ...userView(session.id), selectedCircle };
   }
   if (root === "circles" && parts.length === 1) {
-    const selectedCircle = transaction(() => createCircle(session.id, circleInfo(input)));
+    const selectedCircle = transaction(db, () => createCircle(session.id, circleInfo(input)));
     return { ...userView(session.id), selectedCircle };
   }
   if (root === "circles" && [3, 4].includes(parts.length)) return changeCircle(id, session, input, action, key);

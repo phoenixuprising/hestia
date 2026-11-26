@@ -6,6 +6,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "start": "node server/index.mjs",
+    "seed": "node server/seed.mjs",
     "test": "node --test",
     "build:demo": "node scripts/build-demo.mjs"
   }

@@ -17,10 +17,10 @@ export function textValue(value, max, label, required = false) {
   return normalized;
 }
 
-export function todayIn(timeZone) {
+export function todayIn(timeZone, now = Date.now()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     year: "numeric", month: "2-digit", day: "2-digit", timeZone
-  }).formatToParts(Date.now());
+  }).formatToParts(now);
   const read = name => parts.find(part => part.type === name).value;
   return [read("year"), read("month").padStart(2, "0"), read("day").padStart(2, "0")].join("-");
 }

@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { promisify } from "node:util";
+import { todayIn } from "../web/common/domain.mjs";
+
+const exec = promisify(execFile);
 
 const setupCode = "test-only-configured-bootstrap";
 const password = "fixture password for tests only";
@@ -64,6 +68,38 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   const setup = await api("setup", { body: ownerInput });
   const owner = setup.cookie;
   const base = "circles/" + setup.selectedCircle;
+
+  const seed = handle => exec(process.execPath, ["server/seed.mjs", handle], {
+    env: { ...process.env, DB_PATH: path.join(dir, "test.sqlite") }
+  });
+  await assert.rejects(seed("missing-user"), /No account with that username/);
+  assert.equal((await api("session", { cookie: owner })).circles.length, 1);
+  const newSeed = await seed("rowan");
+  assert.match(newSeed.stdout, /Created Northside Mutual Aid/);
+  const savedCircles = (await api("session", { cookie: owner })).circles;
+  assert.equal(savedCircles.length, 2);
+  const sample = savedCircles.find(circle => circle.name === "Northside Mutual Aid (Sample)");
+  const sampleRoute = "circles/" + sample.id;
+  const fixture = await api(sampleRoute, { cookie: owner });
+  assert.equal(fixture.role, "organizer");
+  assert.equal(fixture.members.length, 6);
+  assert.equal(fixture.records.length, 6);
+  assert.equal(fixture.messages.length, 3);
+  const trainFixture = fixture.records.find(record => record.plugin === "meal-trains");
+  assert.ok(trainFixture.data.date > todayIn(timeZone));
+  assert.equal(trainFixture.progress.count, 2);
+  assert.equal(fixture.records.find(record => record.plugin === "fundraising").progress.amount, 18500);
+  const activity = fixture.records.find(record => record.plugin === "cooking");
+  assert.equal(activity.progress.participants.length, 3);
+  assert.ok(activity.progress.participants.every(id => fixture.members.some(member => member.id === id)));
+  assert.ok(fixture.records.some(record => record.id === activity.related));
+  await api(sampleRoute + "/change", { cookie: owner, body: { operation: "message.send", plugin: "messages", body: "Keep this edit." } });
+  const rerun = await seed("rowan");
+  assert.match(rerun.stdout, /already exists/);
+  assert.equal((await api("session", { cookie: owner })).circles.length, 2);
+  assert.equal((await api(sampleRoute, { cookie: owner })).messages.at(-1).body, "Keep this edit.");
+  assert.equal((await api(base, { cookie: owner })).records.length, 0);
+
   await api("setup", { body: ownerInput, status: 403 });
   await api(base, { status: 401 });
   await api(base + "/invite", { cookie: owner, body: { role: "member" }, site: "http://example.org", status: 403 });
@@ -71,6 +107,7 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   const register = { code: invite.code, handle: "mara", name: "Mara", password };
   const joined = await api("register", { body: register });
   const member = joined.cookie;
+  await api(sampleRoute, { cookie: member, status: 404 });
   await api("register", { body: { ...register, handle: "another" }, status: 400 });
   await api(base + "/invite", { cookie: member, body: { role: "member" }, status: 403 });
 
