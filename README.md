@@ -117,7 +117,7 @@ The command creates one sample circle per username. Rerunning it preserves the c
 - Passwords are salted and hashed with scrypt. Sessions and invites use random tokens whose hashes are stored in the configured database. Cookies are HTTP-only, same-site, and secure at an HTTPS origin. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 - Browsers encrypt new chat messages, activity details, display names, and circle settings before sending them. The server can see usernames, membership, signup bookkeeping, pledge amounts, and message metadata.
 - Use **Back up encryption key** in a conversation and store the file privately. On another device, sign in and use **Unlock encryption** with that file. The key grants access to your encrypted content.
-- Removing a member revokes future access, rotates the circle key, cancels outstanding invitations, and releases the member’s commitments. Their messages and activities stay in the circle until an organizer removes them. Fundraising displays aggregate pledges to the circle and each member’s own amount.
+- Removing a member revokes future access, rotates the circle key, cancels outstanding invitations, and releases the member’s commitments. Their messages and activities stay in the circle. Organizers can remove other activities, but item-sharing listings remain lender-managed. Fundraising displays aggregate pledges to the circle and each member’s own amount.
 - The app makes no analytics or tracking requests. Recipe URLs are optional outbound links and load only when clicked. Fundraising tracks pledges, and members arrange payment separately.
 
 This starter targets small circles on a single host. It has a group conversation per chat utility. Keep a copy of account credentials in a password manager. Email-based account recovery is unavailable.
@@ -128,9 +128,19 @@ Organizers can open an activity, choose **Publish listing**, and enter a public 
 
 Edit the public copy separately from the circle activity. Unpublishing it removes it from Hestia’s public pages. Removing the activity or disabling its utility also removes the public copy.
 
+### Lend and borrow items
+
+An organizer can enable **Item sharing** in **Utility directory**. Members can then list their own items with an item name, optional description, and optional borrowing instructions. No address or contact details are required.
+
+Open a listing to see whether it is available and choose **Borrow item**. An item can have only one active borrower, including when members request it at the same time. The borrower or lender can choose **Mark returned** to make it available again. Returns identify the specific loan, so an old return action cannot release a newer loan. **Refresh availability** updates an open listing.
+
+Only the lender can edit or remove the listing, including when another member is an organizer. A checked-out listing cannot be removed until its item is marked returned. Listings and loan details remain within the circle and cannot be published. Disabling the utility hides its listings without discarding active loans. Removing a borrower from the circle does not pretend a physical item was returned; its lender can still mark it returned. Returned loan details are not retained as history. If a lender leaves the circle, new borrowing is blocked and a current borrower can still mark the item returned. Departed lenders lose circle access; their listings are not automatically deleted or reassigned. Organizer cleanup or ownership transfer for these listings is not implemented.
+
+Approval, due dates, reminders, and reservations are not part of this first version.
+
 ## Add a utility
 
-Copy [plugins/tool-library.example.json](plugins/tool-library.example.json) to `plugins/tool-library.json`. Restart the server, then enable **Tool library** from **Utility directory**. The same manifest can be copied to other installations.
+The built-in **Item sharing** utility implements actual checkout and returns. For a separate example of a custom capacity-limited signup manifest, copy [plugins/tool-library.example.json](plugins/tool-library.example.json) to `plugins/tool-library.json`. Restart the server, then enable **Tool library** from **Utility directory**. The same manifest can be copied to other installations.
 
 The manifest defines the fields and action shown in the utility. The browser validates fields before encrypting private content. Rails authorizes writes and enforces signup rules. Plugins are declarative JSON and run through the host’s existing workflows.
 
@@ -141,6 +151,7 @@ The manifest defines the fields and action shown in the utility. The browser val
 | `slots` | `date` and `endDate` of type `date` | One member per day in a window of up to 45 days |
 | `pledge` | `goal` of type `money` | Totals and per-member pledges in USD |
 | `chat` | Empty `fields` array | One group conversation per circle for this utility |
+| `lending` | None | One active borrower per item, lender-managed listings, lender/borrower returns, circle-only |
 
 Use a unique lowercase `id`, a `name`, a `singular` label, an `about` description, an `icon`, a `tone`, a `workflow`, and a `fields` array. Participation workflows also require an `action` label. Field types include `text`, `textarea`, `date`, `time`, `number`, `money`, `url`, and `choice`. A choice field has an `options` array of strings. Add a `date` field with that exact ID to make an activity appear on the calendar. A `time` field adds the local start time. The [manifest validator](web/common/plugins.mjs) lists the supported icons, colors, and field constraints.
 

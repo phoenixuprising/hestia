@@ -3,7 +3,7 @@ import builtins from "./builtins.json" with { type: "json" };
 export { builtins };
 
 const fieldTypes = ["text", "textarea", "date", "time", "number", "money", "url", "choice"];
-const workflows = ["list", "signup", "slots", "pledge", "chat"];
+const workflows = ["list", "signup", "slots", "pledge", "chat", "lending"];
 const tones = ["peach", "mint", "gold", "sage", "lavender", "blue"];
 const icons = ["meal", "calendar", "pot", "notebook", "heart", "car", "message", "box", "hand", "leaf"];
 const reserved = { date: "date", endDate: "date", time: "time", capacity: "number", goal: "money", place: "text" };
@@ -20,7 +20,7 @@ export function validatePlugin(plugin) {
   if (!workflows.includes(plugin.workflow) || !tones.includes(plugin.tone) || !icons.includes(plugin.icon)) {
     throw new Error("Unknown plugin workflow, color, or icon.");
   }
-  if (["signup", "slots", "pledge"].includes(plugin.workflow) &&
+  if (["signup", "slots", "pledge", "lending"].includes(plugin.workflow) &&
       (typeof plugin.action !== "string" || !plugin.action.trim() || plugin.action.length > 40)) {
     throw new Error("This workflow requires an action label.");
   }

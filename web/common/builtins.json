@@ -226,6 +226,25 @@
     ]
   },
   {
+    "id": "item-sharing",
+    "name": "Item sharing",
+    "singular": "Item",
+    "icon": "box",
+    "tone": "sage",
+    "about": "Lend your items to circle members and see what is available to borrow.",
+    "workflow": "lending",
+    "action": "Borrow item",
+    "defaultEnabled": false,
+    "fields": [
+      {
+        "id": "instructions",
+        "type": "textarea",
+        "label": "Borrowing instructions",
+        "hint": "Share only what your circle needs. No address or contact details are required."
+      }
+    ]
+  },
+  {
     "id": "messages",
     "name": "Messages",
     "singular": "Message",

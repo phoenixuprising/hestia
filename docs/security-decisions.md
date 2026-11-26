@@ -20,6 +20,14 @@ Organizers can publish a title, summary, date, and time in a separate listing. A
 
 The current work targets new writes. Existing messages and records, including synthetic sample data, may contain plaintext. Older backups retain the contents and protections they had when created.
 
+### Keep item-sharing content encrypted and loans within the circle
+
+The item-sharing implementation for [issue #16](https://github.com/phoenixuprising/hestia/issues/16) reuses the existing browser-encrypted activity format for item names, descriptions, and borrowing instructions. Current circle members hold the existing circle keys through their account key grants; Rails receives ciphertext, not this private content or private keys. Only the lender can edit or remove a listing. The API and UI reject public publishing for the `lending` workflow. Membership checks apply to every read, checkout, and return, and only the current borrower or lender can return an item. [Domain rules](../app/services/item_sharing.rb) · [Workspace authorization](../app/services/workspace.rb) · [Publication rejection](../app/services/publication_store.rb)
+
+Rails stores active loan IDs, listing/lender identifiers, borrower identifiers, and checkout timestamps as operational metadata so it can authorize returns and serialize checkout in a database write transaction. All current circle members can read these active loan details; guests and nonmembers cannot. Returns delete the active loan entry rather than retaining loan history. A stale return must name its original loan ID and cannot release a later loan. Member removal revokes access but does not automatically claim an item has been returned. Checkout rechecks the lender's current membership inside the same write transaction. A departed lender cannot receive new loans, and a borrower who remains in the circle can still return an existing loan without restoring the departed lender's access. Listings are not automatically reassigned or deleted. An existing database or backup can reveal operational loan metadata, but not new encrypted item content without the client keys. The self-hosted operator remains trusted to serve the client and enforce metadata integrity; a malicious operator or compromised browser is not prevented from manipulating operational metadata or capturing client plaintext by this feature.
+
+This follows Proton Calendar's explicit separation between encrypted private event content and server-readable properties needed for its workflow, without claiming Proton's signed-metadata guarantees: Hestia's active loan metadata is authorized and transactionally enforced by Rails, not cryptographically signed. Proton Drive's threat model also distinguishes encrypted data at rest from compromised endpoints and modified web clients; those same client-trust limitations apply to a self-hosted Hestia instance. No new key distribution, recovery, or authentication mechanism is introduced. [Proton Calendar security model, “Event splitting”](https://proton.me/blog/protoncalendar-security-model) · [Proton Drive threat model](https://proton.me/blog/proton-drive-threat-model)
+
 ## What the instance can see
 
 | Data | Protection in the proposed implementation | What Rails can read |
@@ -30,6 +38,7 @@ The current work targets new writes. Existing messages and records, including sy
 | Sign-in and invitations | TLS on remote deployments. SQLite stores password verifiers and hashes of session and invitation tokens. | Passwords during sign-in, session and invitation data needed to authorize requests, and invitation roles and expirations |
 | Pledges | Fundraising goals are encrypted as activity content. Pledge amounts are currently readable by Rails. | Individual pledge amounts and the calculated total |
 | Published listings | Separate public copy | Every published field |
+| Item sharing | Existing browser encryption for names, descriptions, and instructions; circle-only API access | Listing/lender identifiers, active loan ID, borrower ID, checkout time, and availability; no returned-loan history is kept by the application |
 
 The published threat model should document operational metadata as carefully as encrypted content. Proton Calendar, for example, names the event properties its service can access to deliver notifications. Hestia’s metadata follows its own workflows. [Proton Calendar privacy policy](https://proton.me/calendar/privacy-policy) · [Hestia architecture](architecture.md)
 

@@ -4,7 +4,7 @@ import { sampleCircle } from "./common/sample-circle.mjs";
 
 const storageKey = "common-ground-demo-v1";
 const plugins = [
-  ...builtins.map(plugin => ({ ...plugin, defaultEnabled: true })),
+  ...builtins.map(plugin => ({ ...plugin, defaultEnabled: plugin.defaultEnabled !== false })),
   {
     id: "tool-library", name: "Tool library", singular: "Tool listing", icon: "box", tone: "sage",
     about: "Share tools with your circle and reserve available items.", workflow: "signup", action: "Reserve a tool",
@@ -63,7 +63,7 @@ export async function demoRequest(path, input) {
   assert(circle, 404, "Circle not found.");
   if (!action) return view(circle);
   if (action === "change") {
-    const result = changeWorkspace(circle.workspace, plugins, organizer, input, clock);
+    const result = changeWorkspace(circle.workspace, plugins, organizer, input, clock, circle.members);
     persist();
     return { ...result, circle: view(circle) };
   }

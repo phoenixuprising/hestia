@@ -70,7 +70,8 @@ class CircleStore
     data = JSON.parse(row.fetch("workspace"))
     recipients = AccountEncryption.new(@db).for_circle(row["id"]) if input["operation"] == "message.send"
     activity_keys = CircleKeys.new(@db, row["id"]) if input["operation"] == "record.save"
-    workspace = Workspace.new(data, user_id, row["role"], recipients: recipients, activity_keys: activity_keys)
+    lender_active = ->(lender_id) { @db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [row["id"], lender_id]) }
+    workspace = Workspace.new(data, user_id, row["role"], recipients: recipients, activity_keys: activity_keys, lender_active: lender_active)
     result = workspace.change(input)
     case input["operation"]
     when "record.remove"

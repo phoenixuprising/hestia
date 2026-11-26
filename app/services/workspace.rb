@@ -3,15 +3,16 @@ class Workspace
 
   def self.empty
     { "enabled" => PluginCatalog.all.select { |plugin| plugin["defaultEnabled"] }.pluck("id"),
-      "records" => [], "commitments" => [], "messages" => [] }
+      "records" => [], "commitments" => [], "messages" => [], "loans" => {} }
   end
 
-  def initialize(data, member_id, role, recipients: nil, activity_keys: nil)
+  def initialize(data, member_id, role, recipients: nil, activity_keys: nil, lender_active: nil)
     @data = data
     @member_id = member_id
     @organizer = role == "organizer"
     @recipients = recipients
     @activity_keys = activity_keys
+    @lender_active = lender_active
   end
 
   def view
@@ -42,6 +43,7 @@ class Workspace
     when "record.save" then save_record(input)
     when "record.remove" then remove_record(input)
     when "commitment.set" then set_commitment(input)
+    when "loan.checkout", "loan.return" then change_loan(input)
     when "message.send" then send_message(input)
     when "message.remove" then remove_message(input)
     when "plugin.set" then set_plugin(input)
@@ -56,6 +58,10 @@ class Workspace
   def messages = @data.fetch("messages")
   def timestamp = Time.now.utc.iso8601(3)
   def can_coordinate?(item) = @organizer || item["author"] == @member_id
+  def item_sharing = ItemSharing.new(@data, @member_id, lender_active: @lender_active)
+  def can_manage?(record, plugin)
+    plugin["workflow"] == "lending" ? record["author"] == @member_id : can_coordinate?(record)
+  end
 
   def active_plugin(id)
     plugin = PluginCatalog.find(id) if @data.fetch("enabled").include?(id)
@@ -70,6 +76,8 @@ class Workspace
   end
 
   def summary(record, plugin, claims)
+    return item_sharing.summary(record) if plugin["workflow"] == "lending"
+
     own = claims.select { |item| item["member"] == @member_id }
     fields = record.fetch("data")
     result = { count: claims.size, mine: own.size }
@@ -101,7 +109,8 @@ class Workspace
     existing = find_record(input["id"]).first if input["id"].present?
     if existing
       require!(existing["plugin"] == plugin["id"], 400, "An activity belongs to its original utility.")
-      require!(can_coordinate?(existing), 403, "Only the author or an organizer can edit this activity.")
+      require!(can_manage?(existing, plugin), 403,
+        plugin["workflow"] == "lending" ? "Only the lender can edit this listing." : "Only the author or an organizer can edit this activity.")
     else
       require!(records.size < 1_500, 409, "The circle has reached its activity limit. Remove an older activity to make space.")
       id = text(input["newId"], 36, "Activity ID", required: true)
@@ -162,13 +171,22 @@ class Workspace
   end
 
   def remove_record(input)
-    record, = find_record(input["id"])
-    require!(can_coordinate?(record), 403, "Only the author or an organizer can remove this activity.")
+    record, plugin = find_record(input["id"])
+    require!(can_manage?(record, plugin), 403,
+      plugin["workflow"] == "lending" ? "Only the lender can remove this listing." : "Only the author or an organizer can remove this activity.")
+    require!(plugin["workflow"] != "lending" || !item_sharing.loan(record), 409,
+      "Mark the item returned before removing its listing.")
     id = record["id"]
     records.delete(record)
     commitments.reject! { |item| item["record"] == id }
     records.each { |item| item["related"] = "" if item["related"] == id }
     nil
+  end
+
+  def change_loan(input)
+    record, plugin = find_record(input["id"])
+    require!(plugin["workflow"] == "lending", 400, "Choose an item-sharing listing.")
+    input["operation"] == "loan.checkout" ? item_sharing.checkout(record, input) : item_sharing.return_item(record, input)
   end
 
   def set_commitment(input)

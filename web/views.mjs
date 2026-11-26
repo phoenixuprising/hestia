@@ -122,9 +122,10 @@ function nextSlot(record, today, onlyOpen = false) {
   return record.progress.slots?.find(slot => slot.date >= today && (!onlyOpen || !slot.filled))?.date ?? "";
 }
 
-function needsHelp(record, plugin, today) {
+function needsHelp(record, plugin, today, members) {
   const progress = record.progress;
   if (plugin.workflow === "slots") return Boolean(nextSlot(record, today, true));
+  if (plugin.workflow === "lending") return !progress.loan && members.some(member => member.id === record.author);
   if (record.data.date && record.data.date < today) return false;
   if (plugin.workflow === "signup") return progress.count < progress.total;
   return plugin.workflow === "pledge" && progress.amount < progress.total;
@@ -135,6 +136,7 @@ function progressText(record, plugin) {
   if (plugin.workflow === "slots") return progress.count + " of " + progress.total + " meals covered";
   if (plugin.workflow === "pledge") return amount(progress.amount) + " of " + amount(progress.total) + " pledged";
   if (plugin.workflow === "signup") return progress.count + " of " + progress.total + " spots taken";
+  if (plugin.workflow === "lending") return progress.loan ? "Checked out" : "Available to borrow";
   return "";
 }
 
@@ -145,7 +147,9 @@ function progressBar(record, plugin) {
   return `<progress class="meter tone-${esc(plugin.tone)}" max="${progress.total}" value="${Math.min(value, progress.total)}" aria-label="${esc(progressText(record, plugin))}"></progress>`;
 }
 
-function concern(record, plugin, today) {
+function concern(record, plugin, today, members) {
+  if (plugin.workflow === "lending") return record.progress.loan ? "Checked out" :
+    members.some(member => member.id === record.author) ? "Available" : "Lender unavailable";
   if (plugin.workflow === "slots") {
     const remaining = record.progress.slots.filter(slot => slot.date >= today && !slot.filled).length;
     if (remaining) return remaining + (remaining === 1 ? " meal needed" : " meals needed");
@@ -163,7 +167,7 @@ function card(state, record) {
   const plugin = pluginOf(state, record.plugin);
   const today = circleToday(state);
   const when = nextSlot(record, today, true) || record.data.date;
-  const status = concern(record, plugin, today);
+  const status = concern(record, plugin, today, state.circle.members);
   const blurb = record.description || record.data.menu || plugin.about;
   return `<article class="aid-card">
     <div class="card-top">
@@ -173,9 +177,9 @@ function card(state, record) {
     <h3><a href="${activityUrl(record.id)}">${esc(record.title)}</a></h3>
     <p class="card-blurb">${esc(blurb)}</p>
     <div class="card-footer">
-      <span class="card-date">${when ? icon("calendar", 15) + esc(shortDate(when)) + (record.data.time ? " · " + esc(hour(record.data.time)) : "") : esc(progressText(record, plugin))}</span>
-      ${record.progress.mine ? `<span class="card-joined">${icon("check", 15)}${plugin.workflow === "pledge" ? "Pledged" : "Signed up"}</span>` : ""}
-      <a class="card-link" href="${activityUrl(record.id)}">${plugin.workflow === "slots" ? "View dates" : needsHelp(record, plugin, today) ? esc(actionLabel(plugin, record)) : "View details"}</a>
+      <span class="card-date">${when ? icon("calendar", 15) + esc(shortDate(when)) + (record.data.time ? " · " + esc(hour(record.data.time)) : "") : esc(plugin.workflow === "lending" ? status : progressText(record, plugin))}</span>
+      ${record.progress.mine ? `<span class="card-joined">${icon("check", 15)}${plugin.workflow === "pledge" ? "Pledged" : plugin.workflow === "lending" ? "Borrowing" : "Signed up"}</span>` : ""}
+      <a class="card-link" href="${activityUrl(record.id)}">${plugin.workflow === "slots" ? "View dates" : needsHelp(record, plugin, today, state.circle.members) ? esc(actionLabel(plugin, record)) : "View details"}</a>
     </div>
   </article>`;
 }
@@ -210,7 +214,7 @@ function scheduleRow(state, item) {
 function overview(state) {
   const { circle, account } = state;
   const today = circleToday(state);
-  const needs = circle.records.filter(record => needsHelp(record, pluginOf(state, record.plugin), today)).slice(0, 4);
+  const needs = circle.records.filter(record => needsHelp(record, pluginOf(state, record.plugin), today, circle.members)).slice(0, 4);
   const seen = new Set();
   const coming = schedule(state).filter(item => {
     if (item.date < today || seen.has(item.record.id)) return false;
@@ -261,7 +265,7 @@ export function matchingRecords(state) {
   return state.circle.records.filter(record => {
     if (pluginId !== "all" && record.plugin !== pluginId) return false;
     const plugin = pluginOf(state, record.plugin);
-    if (state.route.page === "board" && state.mode === "open" && !needsHelp(record, plugin, today)) return false;
+    if (state.route.page === "board" && state.mode === "open" && !needsHelp(record, plugin, today, state.circle.members)) return false;
     if (state.route.page === "board" && state.mode === "mine" && !record.progress.mine) return false;
     const content = [record.title, record.description, plugin.name, ...Object.values(record.data)].join(" ");
     return !query || content.toLocaleLowerCase().includes(query);
@@ -343,6 +347,27 @@ function calendar(state) {
 function commitmentPanel(state, record, plugin) {
   const progress = record.progress;
   const today = circleToday(state);
+  if (plugin.workflow === "lending") {
+    const loan = progress.loan;
+    const lender = record.author === state.account.id;
+    const lenderActive = state.circle.members.some(member => member.id === record.author);
+    const canReturn = loan && (lender || loan.borrower === state.account.id);
+    return `<section class="panel detail-panel">
+      <h2>Availability</h2>
+      <p class="card-joined">${esc(loan ? "Checked out" : lenderActive ? "Available to borrow" : "Lender unavailable")}</p>
+      <dl class="activity-fields"><div><dt>Lender</dt><dd>${esc(nameOf(state, record.author))}</dd></div>
+        ${loan ? `<div><dt>Borrower</dt><dd>${esc(nameOf(state, loan.borrower))}</dd></div>
+          <div><dt>Checked out</dt><dd>${esc(timestamp(loan.checkedOutAt, state.circle.timeZone))}</dd></div>` : ""}
+      </dl>
+      <p class="detail-note">This listing and its loan details stay within your circle. The lender or borrower can mark the item returned.</p>
+      ${!lenderActive ? '<p class="detail-note">The lender is no longer in this circle. New borrowing is unavailable; the current borrower can still mark the item returned.</p>' : ""}
+      <div class="button-row">
+        ${!loan && !lender && lenderActive ? `<button class="btn btn-primary" data-action="borrow-item" data-id="${esc(record.id)}">${esc(actionLabel(plugin, record))}</button>` : ""}
+        ${canReturn ? `<button class="btn btn-primary" data-action="return-item" data-id="${esc(record.id)}" data-loan-id="${esc(loan.id)}">Mark returned</button>` : ""}
+        <button class="btn btn-outline" data-action="refresh-items">Refresh availability</button>
+      </div>
+    </section>`;
+  }
   if (plugin.workflow === "slots") {
     return `<section class="panel detail-panel">
       <h2>Delivery dates</h2><p class="quiet">${esc(progressText(record, plugin))}</p>${progressBar(record, plugin)}
@@ -378,17 +403,18 @@ function detail(state) {
   const record = recordOf(state, state.route.id);
   if (!record) return empty("board", "This activity is unavailable.", "", '<a class="btn btn-outline" href="#/board">Return to the aid board</a>');
   const plugin = pluginOf(state, record.plugin);
-  const canEdit = !record.locked && (state.circle.role === "organizer" || record.author === state.account.id);
+  const lending = plugin.workflow === "lending";
+  const canEdit = !record.locked && (record.author === state.account.id || !lending && state.circle.role === "organizer");
   const related = state.circle.records.filter(item => item.id === record.related || item.related === record.id);
   const fields = plugin.fields.filter(field => record.data[field.id] && !["capacity", "goal"].includes(field.id));
   const isTwoColumns = plugin.workflow !== "list";
-  const canPublish = !demo && !record.locked && state.circle.role === "organizer";
+  const canPublish = !demo && !record.locked && !lending && state.circle.role === "organizer";
   const publication = state.circle.publications?.find(item => item.recordId === record.id);
   return `<div class="detail-crumb"><a class="text-link" href="${appUrl(plugin.id)}">${esc(plugin.name)}</a><span>/</span><span>Activity details</span></div>
     <div class="detail-title">
       <div>${category(plugin)}<h1>${esc(record.title)}</h1><p class="quiet">Posted by ${esc(nameOf(state, record.author))}</p></div>
       ${canEdit ? `<div class="button-row"><button class="btn btn-outline" data-action="edit" data-id="${esc(record.id)}">Edit activity</button>
-      <button class="icon-button bordered" data-action="remove-record" data-id="${esc(record.id)}" aria-label="Remove activity">${icon("trash", 18)}</button></div>` : ""}
+      <button class="icon-button bordered" data-action="remove-record" data-id="${esc(record.id)}" aria-label="Remove activity" ${lending && record.progress.loan ? 'disabled title="Mark the item returned before removing its listing"' : ""}>${icon("trash", 18)}</button></div>` : ""}
     </div>
     ${canPublish ? `<section class="panel detail-panel">
       <h2>Public listing</h2>
@@ -492,7 +518,7 @@ function privacy() {
     `<div class="privacy-stack">
       ${demo ? `<section class="panel detail-panel"><h2>Browser-only demo</h2><p>Demo changes are stored in this browser. Use sample details as you explore. A self-hosted instance enables real accounts, invitations, and group messages.</p></section>` : ""}
       <section class="panel detail-panel"><h2>Access</h2><p>Organizers create single-use invitations. Members sign in with a username and password and choose the display name shown to the circle. Activities and messages are visible to members of that circle.</p></section>
-      <section class="panel detail-panel"><h2>Data on your server</h2><p>Browsers encrypt new chat text, activity details, display names, and circle settings. The server can see usernames, membership, pledge amounts, and the data it needs to enforce signup limits. Keep a backup of your encryption key to open encrypted content on another device.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
+      <section class="panel detail-panel"><h2>Data on your server</h2><p>Browsers encrypt new chat text, activity details, display names, and circle settings. The server can see usernames, membership, pledge amounts, active loan identifiers and checkout times, and the data it needs to enforce signup limits. Keep a backup of your encryption key to open encrypted content on another device.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
     </div>`;
 }
 

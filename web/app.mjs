@@ -492,6 +492,43 @@ const actions = {
       note(active === "true" ? "Signup saved." : "Commitment removed.");
     }, button);
   },
+  "borrow-item"(button) {
+    run(async () => {
+      try {
+        await change("loan.checkout", { id: button.dataset.id });
+      } catch (error) {
+        if (error.status === 409) {
+          state.circle = await request(pathFor());
+          render();
+        }
+        throw error;
+      }
+      render();
+      note("Item checked out to you.");
+    }, button);
+  },
+  "return-item"(button) {
+    run(async () => {
+      try {
+        await change("loan.return", { id: button.dataset.id, loanId: button.dataset.loanId });
+      } catch (error) {
+        if (error.status === 409) {
+          state.circle = await request(pathFor());
+          render();
+        }
+        throw error;
+      }
+      render();
+      note("Item marked returned and available again.");
+    }, button);
+  },
+  "refresh-items"(button) {
+    run(async () => {
+      state.circle = await request(pathFor());
+      render();
+      note("Availability refreshed.");
+    }, button);
+  },
   "board-mode"(button) {
     state.mode = button.dataset.id;
     render();
@@ -522,7 +559,11 @@ const actions = {
     }, button);
   },
   "remove-record"(button) {
-    showModal(confirmRemoval("record", button.dataset.id, "Remove this activity?", "The activity and its signup or pledge history will be deleted from the circle.", "Remove activity"));
+    const record = recordOf(state, button.dataset.id);
+    const lending = record && pluginOf(state, record.plugin).workflow === "lending";
+    showModal(confirmRemoval("record", button.dataset.id, lending ? "Remove this listing?" : "Remove this activity?",
+      lending ? "The item listing will be deleted from the circle. Checked-out items must be marked returned first." : "The activity and its signup or pledge history will be deleted from the circle.",
+      lending ? "Remove listing" : "Remove activity"));
   },
   publish(button) {
     const record = recordOf(state, button.dataset.id);
