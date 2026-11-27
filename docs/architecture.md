@@ -14,6 +14,8 @@ Hestia runs on Ruby on Rails with SQLite by default or PostgreSQL, and a browser
 
 Vite builds the browser app from `web/` into `public/`, where Rails serves it alongside the API. The standalone demo builds into `dist/` and stores its changes in the browser. The app and demo share utility manifests and sample fixtures. [Vite configuration](../vite.config.mjs)
 
+Appearance is a browser/device-local preference, separate from account profiles and circle settings. A small synchronous same-origin script in `web/public/appearance.js` reads it before the emitted stylesheet and deferred app module run. Vite copies that classic script unchanged into both build modes. It sets a root attribute, while CSS `color-scheme` and `light-dark()` tokens select the palette. System mode follows live OS changes; unavailable media APIs leave the choice to CSS, and unavailable storage does not block a session-only selection. No API, schema, credential, or encryption changes are involved. The documentation stays script-free under its existing `script-src 'none'` policy and follows the OS independently.
+
 ## Private content and public publishing
 
 The browser generates an RSA-OAEP key pair for the account. Rails stores the public key. For each new chat message, the browser generates an AES-GCM content key and wraps it separately for every current circle member. The API checks the recipient list in the same transaction that stores the message. New members can read messages sent after they join. Removed members lose access to future messages. Clients trust the web app and the public keys it receives from the instance. [Browser encryption](../web/message-encryption.mjs) · [Message validation](../app/services/message_envelope.rb)

@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#f8f8f2">
+  <meta name="theme-color" content="#f7f8f3">
+  <meta name="color-scheme" content="light dark">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <script src="/appearance.js"></script>
   <title>Hestia · Mutual aid workspace</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
@@ -14,7 +16,7 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <div id="app"><main class="boot" aria-busy="true">Opening Hestia…</main></div>
-  <nav class="public-help" aria-label="Help and transparency"><a href="./docs/index.html">Documentation</a><a href="./docs/ai.html">AI usage</a></nav>
+  <nav class="public-help" aria-label="Help and transparency"><button class="btn btn-link" data-action="user-settings" type="button">User settings</button><a href="./docs/index.html">Documentation</a><a href="./docs/ai.html">AI usage</a></nav>
   <dialog id="modal" aria-labelledby="dialog-title"></dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript><p class="boot">Enable JavaScript to use Hestia.</p></noscript>

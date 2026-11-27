@@ -75,6 +75,7 @@ function sidebar(state) {
     </nav>
     <div class="sidebar-footer">
       ${navLink("#/members", "Circle settings", "users", route.page === "members")}
+      <button class="nav-link profile-edit" data-action="user-settings" type="button">${icon("users", 18)}<span>User settings</span></button>
       ${demo ? "" : `<button class="nav-link profile-edit" data-action="edit-profile" type="button">${icon("users", 18)}<span>Edit profile</span></button>`}
       ${demo ? "" : `<button class="nav-link profile-edit" data-action="encryption-key" type="button">${icon("lock", 18)}<span>Encryption key</span></button>`}
       ${navLink("#/privacy", "Privacy", "lock", route.page === "privacy")}
@@ -548,6 +549,7 @@ export function renderPublic({ page, listings, next, loading, error }, signedIn)
       <a class="btn btn-link" href="#/public" ${page === "public" ? 'aria-current="page"' : ""}>Public board</a>
       <a class="btn btn-link" href="#/public-calendar" ${calendar ? 'aria-current="page"' : ""}>Public calendar</a>
       <a class="btn btn-link" href="#/overview">${signedIn ? "Workspace" : "Sign in"}</a>
+      <button class="btn btn-link" data-action="user-settings">User settings</button>
     </nav>
     <h1>${esc(title)}</h1>
     <div class="privacy-stack">${entries}</div>
@@ -564,6 +566,7 @@ export function renderAccount(state) {
     <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
     <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
     <a class="btn btn-link" href="#/public">Public board</a>
+    <button class="btn btn-outline" data-action="user-settings">User settings</button>
     <button class="btn btn-outline" data-action="edit-profile">Edit profile</button>
     <button class="btn btn-outline" data-action="encryption-key">Encryption key</button>
     <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
@@ -587,6 +590,7 @@ export function renderAccount(state) {
       <button type="submit" class="btn btn-primary">${setup ? "Create circle" : register ? "Join circle" : "Sign in"}</button>
     </form>
     ${setup ? "" : `<button class="btn btn-link" data-action="auth-mode" data-id="${register ? "login" : "register"}">${register ? "Already have an account? Sign in" : "Join with an invite"}</button>`}
+    <button class="btn btn-link" data-action="user-settings">User settings</button>
     ${demo ? "" : '<a class="btn btn-link" href="#/public">Public board</a>'}
   </main></div>`;
 }

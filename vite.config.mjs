@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => ({
     transformIndexHtml: () => revisionTags(buildRevision({ cwd: fileURLToPath(new URL(".", import.meta.url)) }))
   }],
   base: "./",
-  publicDir: false,
+  publicDir: "public",
   resolve: mode === "demo" ? {
     alias: { "./config.mjs": new URL("./web/demo-config.mjs", import.meta.url).pathname }
   } : {},
