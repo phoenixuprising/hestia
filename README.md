@@ -73,6 +73,14 @@ The validated revision and repository are baked into the static HTML, including 
 
 Open the app at `APP_ORIGIN`, which defaults to [http://localhost:8080](http://localhost:8080). Enter the first-run setup code, pick a username and password, and name your first circle. In **Circle settings**, create an invitation for a member or co-organizer. Each link can be redeemed once within three days.
 
+## Appearance
+
+Open **User settings** from the sign-in page, workspace navigation, or page footer to choose **Light**, **Dark**, or **System**. System is the default and follows live device/OS appearance changes. An explicit choice takes precedence and is applied before the app's initial render, including in the browser demo.
+
+Appearance is saved only in this browser's local storage for this instance, not in your account or circle. It also applies before sign-in and does not require unlocking your encryption key. On a shared browser, the choice is shared by people using that browser profile; it does not follow you to another device. Blocked storage defaults to System; a change still applies for the current page and a message explains that it cannot be saved. Invalid saved values are treated as System.
+
+The script-free documentation pages follow the OS preference, not the app's saved override. App and documentation palettes use the standard CSS `light-dark()` function (Chrome/Edge 123+, Firefox 120+, Safari 17.5+); older browsers without this feature are not supported by the appearance controls.
+
 ## Configuration
 
 | Setting | Default | Purpose |

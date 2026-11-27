@@ -68,6 +68,18 @@ export function activityForm(state, plugin, record) {
     </form>`, "Visible to members of " + state.circle.name + ".");
 }
 
+export function userSettings(preference) {
+  return frame("User settings", `<div class="form-stack">
+    <label class="field"><span>Appearance</span><select data-setting="appearance" aria-describedby="appearance-scope appearance-status">
+      ${[["light", "Light"], ["dark", "Dark"], ["system", "System — follow your device"]].map(([value, label]) =>
+        `<option value="${value}"${value === preference ? " selected" : ""}>${label}</option>`).join("")}
+    </select></label>
+    <p class="quiet" id="appearance-scope">Saved only in this browser, including before sign-in. This does not change your profile, circle, or anyone else’s view. Documentation follows your device instead.</p>
+    <p class="quiet" id="appearance-status" role="status"></p>
+    <div class="dialog-actions"><button class="btn btn-primary" data-action="close" type="button">Done</button></div>
+  </div>`);
+}
+
 export function profileForm(account) {
   return frame("Edit profile", `<form data-form="profile" class="form-stack">
     <label class="field"><span>Display name</span><input name="name" value="${esc(account.name)}" maxlength="60" autocomplete="nickname" required autofocus></label>

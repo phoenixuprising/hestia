@@ -1,6 +1,6 @@
 import { demo } from "./config.mjs";
 import { cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs";
-import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, encryptionKeyForm, inviteForm, inviteLink, pledgeForm, profileForm, publicationForm } from "./dialogs.mjs";
+import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, encryptionKeyForm, inviteForm, inviteLink, pledgeForm, profileForm, publicationForm, userSettings } from "./dialogs.mjs";
 import { dateSlots, textValue } from "./common/domain.mjs";
 import { createMessageIdentity, decryptAccountProfile, decryptMessage, encryptAccountProfile, encryptMessage, importMessageIdentity } from "./message-encryption.mjs";
 import { acceptInvitation, decryptActivity, decryptCircleSettings, decryptMemberProfile, encryptActivity, encryptCircleSettings, encryptMemberProfile, makeInvitation, newActivityKey, unwrapActivityKey, wrapActivityKey } from "./activity-encryption.mjs";
@@ -452,6 +452,7 @@ async function invitationGrants(invitation, publicKey, privateKey, name) {
 const actions = {
   menu: toggleMenu,
   close: closeModal,
+  "user-settings": () => showModal(userSettings(window.hestiaAppearance.preference)),
   "edit-profile": () => { if (!demo && state.account) showModal(profileForm(state.account)); },
   "encryption-key": () => showModal(encryptionKeyForm(state.messagesUnlocked)),
   "download-encryption-key"() {
@@ -839,6 +840,11 @@ document.addEventListener("input", event => {
 });
 
 document.addEventListener("change", event => {
+  if (event.target.dataset.setting === "appearance") {
+    const saved = window.hestiaAppearance.set(event.target.value);
+    document.querySelector("#appearance-status").textContent = saved ? "Appearance saved on this browser." :
+      "Browser storage is unavailable. This choice applies until this page closes.";
+  }
   if (event.target.dataset.filter === "plugin") {
     state.filter = event.target.value;
     results();
