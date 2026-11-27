@@ -20,6 +20,7 @@ module SampleSeed
         [member["id"], user_id]
       end
       workspace = Workspace.empty.merge(sample.fetch("workspace"))
+      workspace["enabled"] |= workspace.fetch("records").map { |record| record.fetch("plugin") }
       hydrate(workspace, identities, Time.now.utc)
       db.execute("INSERT INTO circles (id,name,time_zone,workspace) VALUES (?,?,?,?)", [id, NAME, ZONE, JSON.generate(workspace)])
       members.each do |user_id, role|
@@ -38,6 +39,11 @@ module SampleSeed
         data = record.fetch("data")
         data[key] = (today + data[key]).iso8601 if data.key?(key)
       end
+    end
+    workspace.fetch("loans").each_value do |loan|
+      loan["id"] = SecureRandom.uuid
+      loan["borrower"] = identities.fetch(loan.fetch("borrower"))
+      loan["checkedOutAt"] = (now + Rational(loan.fetch("checkedOutAt"), 1_000)).iso8601(3)
     end
     workspace.fetch("commitments").each do |commitment|
       commitment["member"] = identities.fetch(commitment["member"])

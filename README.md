@@ -106,9 +106,9 @@ With Docker Compose, run the seed command inside the app container.
 docker compose exec app bin/seed your-username
 ```
 
-Use the same database backend and connection settings for the seed command as for the app (including `DB_PATH` for SQLite or the PostgreSQL settings). Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, and messages from the browser demo. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
+Use the same database backend and connection settings for the seed command as for the app (including `DB_PATH` for SQLite or the PostgreSQL settings). Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, messages, and item-sharing listings from the browser demo. The sample enables Item sharing and includes an available drill and a checked-out ladder; normal new circles keep Item sharing disabled. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
 
-The command creates one sample circle per username. Rerunning it preserves the circle, including any edits and its original dates.
+The command creates one sample circle per username. Rerunning it preserves the circle, including edits, original dates, and active loans. Existing sample circles are not automatically updated with new sample data.
 
 ## Data and access
 
