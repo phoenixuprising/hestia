@@ -105,8 +105,34 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   const fixture = await api(sampleRoute, { cookie: owner });
   assert.equal(fixture.role, "organizer");
   assert.equal(fixture.members.length, 6);
-  assert.equal(fixture.records.length, 6);
+  assert.equal(fixture.plugins.find(plugin => plugin.id === "item-sharing").enabled, true);
+  assert.equal(fixture.records.length, 8);
   assert.equal(fixture.messages.length, 3);
+  const sampleItems = fixture.records.filter(record => record.plugin === "item-sharing");
+  assert.equal(sampleItems.length, 2);
+  const drill = sampleItems.find(record => record.title === "Cordless drill and driver");
+  const ladder = sampleItems.find(record => record.title === "Folding step ladder");
+  assert.ok(drill);
+  assert.ok(ladder);
+  assert.equal(drill.progress.loan, null);
+  assert.equal(ladder.progress.count, 1);
+  assert.ok(drill.data.instructions);
+  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+  for (const item of sampleItems) {
+    assert.match(item.author, uuid);
+    assert.ok(fixture.members.some(member => member.id === item.author));
+    assert.notEqual(item.author, setup.account.id);
+    if (item.progress.loan) {
+      assert.match(item.progress.loan.id, uuid);
+      assert.match(item.progress.loan.borrower, uuid);
+      assert.notEqual(item.progress.loan.borrower, item.author);
+      assert.ok(fixture.members.some(member => member.id === item.progress.loan.borrower));
+      assert.equal(new Date(item.progress.loan.checkedOutAt).toISOString(), item.progress.loan.checkedOutAt);
+      assert.ok(Date.parse(item.progress.loan.checkedOutAt) <= Date.now());
+    }
+  }
+  const normalCircle = await api(base, { cookie: owner });
+  assert.equal(normalCircle.plugins.find(plugin => plugin.id === "item-sharing").enabled, false);
   const trainFixture = fixture.records.find(record => record.plugin === "meal-trains");
   assert.ok(trainFixture.data.date > todayIn(timeZone));
   assert.equal(trainFixture.progress.count, 2);
@@ -117,11 +143,26 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   assert.ok(fixture.records.some(record => record.id === activity.related));
   const fixturePost = await encryptedPost(fixture, setup.account.id, "Keep this edit.");
   await api(sampleRoute + "/send-message", { cookie: owner, body: fixturePost });
+  const borrowed = await api(sampleRoute + "/change", { cookie: owner,
+    body: { operation: "loan.checkout", id: drill.id } });
+  const ownerLoan = borrowed.circle.records.find(record => record.id === drill.id).progress.loan;
+  assert.equal(ownerLoan.borrower, setup.account.id);
+  await api(sampleRoute + "/change", { cookie: owner,
+    body: { operation: "loan.return", id: ladder.id, loanId: ladder.progress.loan.id }, status: 403 });
+  await api(sampleRoute + "/change", { cookie: owner,
+    body: { operation: "record.remove", id: drill.id }, status: 403 });
   const rerun = await seed("rowan");
   assert.match(rerun.stdout, /already exists/);
   assert.equal((await api("session", { cookie: owner })).circles.length, 2);
   const seededCircle = await api(sampleRoute, { cookie: owner });
   assert.equal(await decryptMessage(seededCircle.id, seededCircle.messages.at(-1), ownerMessageKey), "Keep this edit.");
+  assert.deepEqual(seededCircle.records, borrowed.circle.records);
+  assert.deepEqual(seededCircle.members, fixture.members);
+  assert.deepEqual(seededCircle.records.find(record => record.id === drill.id).progress.loan, ownerLoan);
+  assert.deepEqual(seededCircle.records.find(record => record.id === ladder.id).progress.loan, ladder.progress.loan);
+  await api(sampleRoute + "/change", { cookie: owner,
+    body: { operation: "loan.return", id: drill.id, loanId: ownerLoan.id } });
+  assert.equal((await api(sampleRoute, { cookie: owner })).records.find(record => record.id === drill.id).progress.loan, null);
   assert.equal((await api(base, { cookie: owner })).records.length, 0);
 
   await api("setup", { body: setupInput, status: 403 });

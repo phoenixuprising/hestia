@@ -84,8 +84,34 @@
           "menu": "White bean and rosemary soup\nRoasted carrots\nBread and apple slices",
           "servings": 24
         }
+      },
+      {
+        "related": "",
+        "id": "cordless-drill",
+        "plugin": "item-sharing",
+        "title": "Cordless drill and driver",
+        "author": "eli",
+        "description": "A lightweight drill with a bit set and spare battery for small repair projects.",
+        "data": {
+          "instructions": "Return the drill in its case with both batteries and the bit set. Recharge the batteries after use."
+        }
+      },
+      {
+        "related": "",
+        "id": "folding-ladder",
+        "plugin": "item-sharing",
+        "title": "Folding step ladder",
+        "author": "sam",
+        "description": "A compact three-step ladder for indoor projects. Jules is borrowing it for a repair.",
+        "data": {}
       }
     ],
+    "loans": {
+      "folding-ladder": {
+        "borrower": "jules",
+        "checkedOutAt": -86400000
+      }
+    },
     "commitments": [
       {
         "record": "rivera-meals",

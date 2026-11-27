@@ -12,9 +12,15 @@ export function sampleCircle(plugins, organizer, timeZone = "America/Denver") {
       if (key in item.data) item.data[key] = date(item.data[key]);
     }
   }
+  for (const loan of Object.values(workspace.loans ?? {})) {
+    loan.id = crypto.randomUUID();
+    loan.checkedOutAt = new Date(now + loan.checkedOutAt).toISOString();
+  }
   for (const item of workspace.commitments) {
     if (Number.isInteger(item.slot)) item.slot = date(item.slot);
   }
   for (const item of workspace.messages) item.createdAt = new Date(now + item.createdAt).toISOString();
-  return { workspace: { ...newWorkspace(plugins), ...workspace }, members: [organizer, ...members] };
+  const defaults = newWorkspace(plugins);
+  const enabled = [...new Set([...defaults.enabled, ...workspace.records.map(record => record.plugin)])];
+  return { workspace: { ...defaults, ...workspace, enabled }, members: [organizer, ...members] };
 }
