@@ -27,7 +27,7 @@ services:
       - no-new-privileges:true
 
   postgres:
-    image: postgres:17-bookworm
+    image: postgres:19-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_DB: postgres
