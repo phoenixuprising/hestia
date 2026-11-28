@@ -9,7 +9,7 @@ ARG HESTIA_BUILD_REVISION
 ARG HESTIA_BUILD_REPOSITORY
 RUN npm run build
 
-FROM ruby:3.4.9-slim-bookworm AS gems
+FROM ruby:4.0.0-slim-bookworm AS gems
 RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential \
   && rm -rf /var/lib/apt/lists/*
@@ -18,7 +18,7 @@ COPY Gemfile Gemfile.lock ./
 ENV BUNDLE_FROZEN=true
 RUN bundle install
 
-FROM ruby:3.4.9-slim-bookworm
+FROM ruby:4.0.0-slim-bookworm
 WORKDIR /app
 RUN useradd --uid 1000 --user-group --create-home hestia && install -d -m 0700 -o hestia -g hestia /data
 COPY --chown=hestia:hestia --from=gems /usr/local/bundle /usr/local/bundle
