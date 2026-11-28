@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-sqlite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          bundler-cache: true
+      - run: npm ci
+      - run: npm test -- --test-concurrency=1
+        env:
+          TEST_DB_ADAPTER: sqlite3
+      - run: npm run build:demo
+      - run: npm ci --prefix spikes/opaque-auth
+      - run: npm test --prefix spikes/opaque-auth
+
+  test-postgresql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_DB: hestia_ci
+          POSTGRES_USER: hestia_ci
+          POSTGRES_PASSWORD: hestia_ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hestia_ci -d hestia_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          bundler-cache: true
+      - run: npm ci
+      - run: npm test -- --test-concurrency=1
+        env:
+          TEST_DB_ADAPTER: postgresql
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGDATABASE: hestia_ci
+          PGUSER: hestia_ci
+          PGPASSWORD: hestia_ci_test_password
+          PGSSLMODE: disable
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build production image
+        run: docker build --tag hestia-ci:local .
+      - name: Render default Compose configuration
+        run: docker compose -f compose.yaml config --quiet
+      - name: Render PostgreSQL Compose configuration
+        env:
+          HESTIA_POSTGRES_PASSWORD_FILE: /tmp/hestia-postgres-password
+          HESTIA_POSTGRES_ADMIN_PASSWORD_FILE: /tmp/hestia-postgres-admin-password
+        run: |
+          trap 'rm -f "$HESTIA_POSTGRES_PASSWORD_FILE" "$HESTIA_POSTGRES_ADMIN_PASSWORD_FILE"' EXIT
+          printf '%s' 'ci-app-password-not-for-use' > "$HESTIA_POSTGRES_PASSWORD_FILE"
+          printf '%s' 'ci-admin-password-not-for-use' > "$HESTIA_POSTGRES_ADMIN_PASSWORD_FILE"
+          docker compose -f compose.postgresql.yaml config --quiet
