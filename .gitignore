@@ -1,5 +1,6 @@
 /data/
 /dist/
+/storybook-static/
 /node_modules/
 /.env
 *.sqlite

@@ -40,6 +40,19 @@ HESTIA_BUILD_REPOSITORY="$(git remote get-url origin)" \
 docker compose up -d --build
 ```
 
+## Storybook UI previews
+
+The production catalog is available at `/storybook/`. A request to `/storybook` redirects to the canonical `/storybook/` path; there is no `/storybook-demo` alias. Its Docker build generates a CSP manifest from the final static HTML, and Rails enables its document-specific CSP only when both document digests match the packaged manifest. Keep the manifest generator and final HTML in the same build stage.
+
+Run the isolated visual component catalog with Node.js 24 or newer:
+
+```sh
+npm ci
+npm run storybook
+```
+
+The server binds to `127.0.0.1` (port 6006 by default). Build static previews with `npm run build:storybook`; output goes to ignored `storybook-static/`. These synthetic, isolated visuals use existing UI helpers and styles; they do not run app behavior or represent a deployable Hestia application.
+
 ## Run from source
 
 Install Ruby 3.4.9, Bundler, and Node.js 24 or newer. Build the frontend and start Rails with Puma.
