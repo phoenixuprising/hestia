@@ -8,6 +8,10 @@ COPY web ./web
 ARG HESTIA_BUILD_REVISION
 ARG HESTIA_BUILD_REPOSITORY
 RUN npm run build
+COPY .storybook ./.storybook
+COPY build/storybook-csp-manifest.mjs ./build/
+RUN npm run build:storybook && node build/storybook-csp-manifest.mjs \
+  && find storybook-static -type f \( -name '*.map' -o -name 'project.json' \) -delete
 
 FROM ruby:4.0.0-slim-bookworm AS gems
 RUN apt-get update \
@@ -30,6 +34,8 @@ COPY --chown=hestia:hestia db ./db
 COPY --chown=hestia:hestia plugins ./plugins
 COPY --chown=hestia:hestia web/common/builtins.json web/common/sample-data.json ./web/common/
 COPY --chown=hestia:hestia --from=frontend /app/public ./public
+COPY --chown=hestia:hestia --from=frontend /app/storybook-static ./public/storybook
+COPY --chown=hestia:hestia --from=frontend /app/build/storybook-csp.json ./build/storybook-csp.json
 ENV RAILS_ENV=production BUNDLE_FROZEN=true BIND_HOST=0.0.0.0 DB_PATH=/data/common-ground.sqlite
 USER hestia
 EXPOSE 8080

@@ -1,3 +1,5 @@
+require "digest"
+
 class RequestBoundary
   MAX_JSON_BYTES = 32_768
   MAX_ENCRYPTED_REQUEST_BYTES = 1_048_576
@@ -11,10 +13,34 @@ class RequestBoundary
 
   def initialize(app)
     @app = app
+    @storybook_hashes = load_storybook_hashes
   end
 
+  STORYBOOK_DOCUMENTS = %w[/storybook/ /storybook/index.html /storybook/iframe.html].freeze
+  STORYBOOK_MANIFEST = "build/storybook-csp.json"
+
   def call(env)
-    if %w[GET HEAD].include?(env["REQUEST_METHOD"]) && env["PATH_INFO"] == "/docs"
+    method = env["REQUEST_METHOD"]
+    path = env.fetch("PATH_INFO")
+    if %w[GET HEAD].include?(method) && path == "/storybook"
+      query = env.fetch("QUERY_STRING", "")
+      location = query.empty? ? "storybook/" : "storybook/?#{query}"
+      return with_headers([308, { "location" => location, "content-length" => "0", "cache-control" => "no-store" }, []])
+    end
+    if %w[GET HEAD].include?(method) && STORYBOOK_DOCUMENTS.include?(path)
+      %w[HTTP_IF_NONE_MATCH HTTP_IF_MODIFIED_SINCE].each { |key| env.delete(key) }
+      env["HTTP_CACHE_CONTROL"] = "no-cache"
+      response = @app.call(env)
+      status, headers, = response
+      policy_path = path == "/storybook/" ? "/storybook/index.html" : path
+      hashes = @storybook_hashes && @storybook_hashes[policy_path]
+      policy = [path, hashes] if hashes
+      html = headers.fetch("content-type", "").match?(%r{\Atext/html(?:\s*;|\z)}i)
+      headers = headers.merge("cache-control" => "no-store") if html && status == 200
+      return with_headers([status, headers, response[2]], document_policy: policy) if html && status == 200
+      return with_headers(response)
+    end
+    if %w[GET HEAD].include?(method) && path == "/docs"
       query = env.fetch("QUERY_STRING", "")
       location = query.empty? ? "docs/" : "docs/?#{query}"
       return with_headers([308, { "location" => location, "content-length" => "0", "cache-control" => "no-cache" }, []])
@@ -33,9 +59,35 @@ class RequestBoundary
 
   private
 
-  def with_headers(response)
+  def load_storybook_hashes
+    manifest = JSON.parse(File.read(STORYBOOK_MANIFEST))
+    paths = %w[/storybook/iframe.html /storybook/index.html]
+    return unless manifest.is_a?(Hash) && manifest.keys.sort == paths
+    paths.each_with_object({}) do |path, result|
+      entry = manifest[path]
+      return unless entry.is_a?(Hash) && entry.keys.sort == %w[document_sha256 scripts]
+      return unless entry["scripts"].is_a?(Array) && entry["scripts"].any? && entry["scripts"].all? { |hash| hash.is_a?(String) && hash.match?(/\Asha256-[A-Za-z0-9+\/]{43}=\z/) }
+      html = File.binread("public#{path}")
+      digest = Digest::SHA256.hexdigest(html)
+      return unless entry["document_sha256"].is_a?(String) && entry["document_sha256"] == digest
+      result[path] = entry["scripts"].uniq.sort
+    end
+  rescue Errno::ENOENT, JSON::ParserError, TypeError
+    nil
+  end
+
+  def storybook_csp(path, hashes)
+    frame_ancestors = path == "/storybook/iframe.html" ? "'self'" : "'none'"
+    "default-src 'self'; script-src 'self' #{hashes.map { |hash| "'#{hash}'" }.join(' ')}; " \
+      "style-src 'self'; style-src-elem 'self' 'unsafe-inline'; style-src-attr 'none'; " \
+      "img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; " \
+      "form-action 'none'; frame-ancestors #{frame_ancestors}; frame-src 'self'"
+  end
+
+  def with_headers(response, document_policy: nil)
     status, headers, body = response
     headers = headers.merge(HEADERS)
+    headers["content-security-policy"] = storybook_csp(document_policy[0], document_policy[1]) if document_policy
     headers["strict-transport-security"] = "max-age=31536000" if Security.secure?
     [status, headers, body]
   end
