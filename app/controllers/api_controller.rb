@@ -24,6 +24,7 @@ class ApiController < ActionController::API
   end
 
   def login
+    require!(input.keys.sort == %w[handle password], 400, "Send a username and password.")
     handle, password = credentials(first_use: false)
     user = Database.with_connection { |db| db.get_first_row("SELECT id,password FROM users WHERE handle=?", [handle]) }
     require!(Security.match_password?(password, user&.fetch("password")), 401, "Username or password is incorrect.")
@@ -41,16 +42,10 @@ class ApiController < ActionController::API
 
   def profile
     write_account do |db, store, session|
-      ProfileStore.new(db).update(session.fetch("id"), input)
+      require!(input.keys == ["name"], 400, "Only the display name can be changed.")
+      name = text(input["name"], 60, "Display name", required: true)
+      db.execute("UPDATE users SET name=? WHERE id=?", [name, session["id"]])
       store.user_view(session["id"])
-    end
-  end
-
-  def account_encryption_key
-    write_account do |db, store, session|
-      require!(input.keys == ["publicKey"], 400, "An encryption public key is required.")
-      AccountEncryption.new(db).register(session.fetch("id"), input.fetch("publicKey"))
-      store.user_view(session.fetch("id"))
     end
   end
 
@@ -67,15 +62,10 @@ class ApiController < ActionController::API
       id = session["id"]
       Security.throttle!("invite:#{id}", 12, 15 * 60)
       circles = CircleStore.new(db)
-      selected = circles.use_invite(circles.valid_invite(input["code"]), id, input)
+      require!(input.keys == ["code"], 400, "Send an invitation code.")
+      selected = circles.use_invite(circles.valid_invite(input["code"]), id)
       store.user_view(id).merge(selectedCircle: selected)
     end
-  end
-
-  def invite_keys
-    Security.throttle!("invite-keys", 120, 60)
-    payload = Database.with_connection { |db| CircleStore.new(db).invite_keys(input["code"]) }
-    render json: payload
   end
 
   def create_circle
@@ -104,12 +94,6 @@ class ApiController < ActionController::API
   def save_activity
     write_circle do |store, row, id|
       store.change(row, id, input.merge("operation" => "record.save"))
-    end
-  end
-
-  def activity_key
-    write_circle(organizer: true) do |store, row, id|
-      { circle: store.initialize_activity_key(row, id, input["key"]) }
     end
   end
 
@@ -157,6 +141,7 @@ class ApiController < ActionController::API
 
   def revoke_invite
     write_circle(organizer: true) do |store, row, id|
+      require!(input.empty?, 400, "Send an empty invitation-revocation request.")
       store.revoke_invite(row["id"], params[:key])
       { circle: store.view(row, id) }
     end
@@ -164,7 +149,8 @@ class ApiController < ActionController::API
 
   def remove_member
     write_circle(organizer: true) do |store, row, id|
-      updated = store.remove_member(row, id, params[:key], input["rotation"])
+      require!(input.empty?, 400, "Send an empty member-removal request.")
+      updated = store.remove_member(row, id, params[:key])
       { circle: store.view(updated, id) }
     end
   end
@@ -188,7 +174,9 @@ class ApiController < ActionController::API
 
   def create_account(setup:)
     handle, password = credentials(first_use: true)
-    require!((input.keys & %w[name circleName timeZone]).empty?, 400, "Send encrypted account and circle details.")
+    allowed = setup ? %w[code handle name password circleName timeZone] : %w[code handle name password]
+    require!((input.keys - allowed).empty?, 400, "Unexpected account fields.")
+    name = text(input["name"], 60, "Display name", required: true)
     Database.with_connection do |db|
       if setup
         require!(Security.setup_required?(db) && Security.bootstrap_matches?(input["code"]), 403,
@@ -204,13 +192,11 @@ class ApiController < ActionController::API
       require!(Security.setup_required?(db), 409, "First-run setup is already complete.") if setup
       invite = circles.valid_invite(input["code"]) unless setup
       old_session = account_session(db)
-      id = accounts.create(handle, hash)
-      AccountEncryption.new(db).register(id, input["publicKey"])
-      ProfileStore.new(db).save_account(id, input["profile"])
+      id = accounts.create(handle, name, hash)
       selected = if setup
-        circles.create(id, input["circle"])
+        circles.create(id, { "name" => input["circleName"], "timeZone" => input["timeZone"] })
       else
-        circles.use_invite(invite, id, input)
+        circles.use_invite(invite, id)
       end
       [accounts.new_session(id, old_session&.fetch("token")), accounts.user_view(id).merge(selectedCircle: selected)]
     end

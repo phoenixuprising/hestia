@@ -77,7 +77,6 @@ function sidebar(state) {
       ${navLink("#/members", "Circle settings", "users", route.page === "members")}
       <button class="nav-link profile-edit" data-action="user-settings" type="button">${icon("users", 18)}<span>User settings</span></button>
       ${demo ? "" : `<button class="nav-link profile-edit" data-action="edit-profile" type="button">${icon("users", 18)}<span>Edit profile</span></button>`}
-      ${demo ? "" : `<button class="nav-link profile-edit" data-action="encryption-key" type="button">${icon("lock", 18)}<span>Encryption key</span></button>`}
       ${navLink("#/privacy", "Privacy", "lock", route.page === "privacy")}
       <div class="profile">
         ${avatar(account.name)}
@@ -405,11 +404,11 @@ function detail(state) {
   if (!record) return empty("board", "This activity is unavailable.", "", '<a class="btn btn-outline" href="#/board">Return to the aid board</a>');
   const plugin = pluginOf(state, record.plugin);
   const lending = plugin.workflow === "lending";
-  const canEdit = !record.locked && (record.author === state.account.id || !lending && state.circle.role === "organizer");
+  const canEdit = record.author === state.account.id || !lending && state.circle.role === "organizer";
   const related = state.circle.records.filter(item => item.id === record.related || item.related === record.id);
   const fields = plugin.fields.filter(field => record.data[field.id] && !["capacity", "goal"].includes(field.id));
   const isTwoColumns = plugin.workflow !== "list";
-  const canPublish = !demo && !record.locked && !lending && state.circle.role === "organizer";
+  const canPublish = !demo && !lending && state.circle.role === "organizer";
   const publication = state.circle.publications?.find(item => item.recordId === record.id);
   return `<div class="detail-crumb"><a class="text-link" href="${appUrl(plugin.id)}">${esc(plugin.name)}</a><span>/</span><span>Activity details</span></div>
     <div class="detail-title">
@@ -440,7 +439,7 @@ function detail(state) {
         </section>
         ${related.length ? `<section class="panel detail-panel related"><h2>Related activities</h2>${related.map(item => `<a class="related-row" href="${activityUrl(item.id)}">${categoryIcon(pluginOf(state, item.plugin), 17)}${esc(item.title)}</a>`).join("")}</section>` : ""}
       </div>
-      ${record.locked ? `<div class="button-row"><button class="btn btn-outline" data-action="encryption-key">Unlock encryption</button></div>` : commitmentPanel(state, record, plugin)}
+      ${commitmentPanel(state, record, plugin)}
     </div>`;
 }
 
@@ -461,10 +460,7 @@ export function chatLog(state, plugin) {
 }
 
 function chat(state, plugin) {
-  const keyButton = demo ? "" : `<button class="btn btn-outline" data-action="encryption-key">
-    ${state.messagesUnlocked ? "Back up encryption key" : "Unlock chat"}
-  </button>`;
-  return pageHeading(plugin.name, "A group conversation for " + state.circle.name + ".", keyButton, categoryIcon(plugin, 25)) +
+  return pageHeading(plugin.name, "A group conversation for " + state.circle.name + ".", "", categoryIcon(plugin, 25)) +
     `<section class="panel chat-panel">
       <div class="chat-log" id="chat-log" aria-label="Conversation history">${chatLog(state, plugin)}</div>
       <form data-form="message" data-id="${esc(plugin.id)}" class="chat-compose">
@@ -519,7 +515,7 @@ function privacy() {
     `<div class="privacy-stack">
       ${demo ? `<section class="panel detail-panel"><h2>Browser-only demo</h2><p>Demo changes are stored in this browser. Use sample details as you explore. A self-hosted instance enables real accounts, invitations, and group messages.</p></section>` : ""}
       <section class="panel detail-panel"><h2>Access</h2><p>Organizers create single-use invitations. Members sign in with a username and password and choose the display name shown to the circle. Activities and messages are visible to members of that circle.</p></section>
-      <section class="panel detail-panel"><h2>Data on your server</h2><p>Browsers encrypt new chat text, activity details, display names, and circle settings. The server can see usernames, membership, pledge amounts, active loan identifiers and checkout times, and the data it needs to enforce signup limits. Keep a backup of your encryption key to open encrypted content on another device.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
+      <section class="panel detail-panel"><h2>Data on your server</h2><p>Hestia stores messages, activity details, display names, and circle settings without end-to-end encryption. Circle membership controls app access, but the server operator and anyone with a database backup can read this content. Use HTTPS to protect data in transit. Passkeys and PRF-based encryption are deferred.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
     </div>`;
 }
 
@@ -568,7 +564,6 @@ export function renderAccount(state) {
     <a class="btn btn-link" href="#/public">Public board</a>
     <button class="btn btn-outline" data-action="user-settings">User settings</button>
     <button class="btn btn-outline" data-action="edit-profile">Edit profile</button>
-    <button class="btn btn-outline" data-action="encryption-key">Encryption key</button>
     <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
 
   const mode = state.authMode || (state.needsSetup ? "setup" : state.inviteCode ? "register" : "login");

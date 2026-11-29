@@ -6,12 +6,10 @@ class Workspace
       "records" => [], "commitments" => [], "messages" => [], "loans" => {} }
   end
 
-  def initialize(data, member_id, role, recipients: nil, activity_keys: nil, lender_active: nil)
+  def initialize(data, member_id, role, lender_active: nil)
     @data = data
     @member_id = member_id
     @organizer = role == "organizer"
-    @recipients = recipients
-    @activity_keys = activity_keys
     @lender_active = lender_active
   end
 
@@ -26,15 +24,7 @@ class Workspace
           record.merge("progress" => summary(record, plugin, claims.fetch(record["id"], [])))
         end
       end,
-      messages: messages.filter_map do |item|
-        next unless enabled.include?(item["plugin"]) && PluginCatalog.find(item["plugin"])
-
-        envelope = item["envelope"]
-        next item unless envelope
-
-        wrapped = envelope.fetch("keys")[@member_id]
-        item.merge("envelope" => envelope.except("keys").merge("key" => wrapped))
-      end
+      messages: messages.select { |item| enabled.include?(item["plugin"]) && PluginCatalog.find(item["plugin"]) }
     }
   end
 
@@ -103,41 +93,21 @@ class Workspace
   end
 
   def save_record(input)
-    require!((input.keys - %w[operation id newId plugin related data content]).empty?, 400, "Send encrypted activity content.")
+    require!((input.keys - %w[operation id plugin title description related data]).empty?, 400, "Unexpected activity fields.")
     plugin = active_plugin(input["plugin"])
     require!(plugin["workflow"] != "chat", 400, "Use the conversation to send a message.")
-    existing = find_record(input["id"]).first if input["id"].present?
+    existing = find_record(input["id"]).first if input.key?("id")
     if existing
       require!(existing["plugin"] == plugin["id"], 400, "An activity belongs to its original utility.")
       require!(can_manage?(existing, plugin), 403,
         plugin["workflow"] == "lending" ? "Only the lender can edit this listing." : "Only the author or an organizer can edit this activity.")
     else
       require!(records.size < 1_500, 409, "The circle has reached its activity limit. Remove an older activity to make space.")
-      id = text(input["newId"], 36, "Activity ID", required: true)
-      require!(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/.match?(id), 400, "Invalid activity ID.")
-      require!(records.none? { |item| item["id"] == id }, 409, "This activity already exists.")
     end
     fields = input["data"]
     require!(fields.is_a?(Hash), 400, "Activity fields are required.")
-    metadata_fields = { "signup" => %w[capacity], "slots" => %w[slots] }.fetch(plugin["workflow"], [])
-    require!(fields.keys.sort == metadata_fields, 400, "Send only fields needed to enforce signup rules.")
-    data = case plugin["workflow"]
-    when "slots"
-      tokens = fields["slots"]
-      require!(tokens.is_a?(Array) && (1..45).cover?(tokens.length) && tokens.uniq.length == tokens.length &&
-        tokens.all? { |token| token.is_a?(String) && /\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/.match?(token) },
-        400, "Invalid delivery slots.")
-      { "slots" => tokens }
-    when "signup"
-      field = plugin.fetch("fields").find { |item| item["id"] == "capacity" }
-      label = field.fetch("label")
-      value = text(fields["capacity"], 4, label, required: true)
-      require!(/\A\d{1,4}\z/.match?(value) && (1..1_000).cover?(value.to_i),
-        400, "#{label} must be between 1 and 1,000.")
-      { "capacity" => value.to_i }
-    else
-      {}
-    end
+    require!((fields.keys - plugin.fetch("fields").pluck("id")).empty?, 400, "Unexpected activity data fields.")
+    data = plugin.fetch("fields").to_h { |field| [field["id"], field_value(fields, field)] }
     claims = existing ? commitments.select { |item| item["record"] == existing["id"] } : []
     validate_capacity!(plugin["workflow"], data, claims)
     related = text(input["related"], 60, "Related activity")
@@ -146,12 +116,47 @@ class Workspace
       find_record(related)
     end
     item = {
-      "id" => existing&.fetch("id") || id, "plugin" => plugin["id"],
-      "content" => @activity_keys.validate_content(input["content"]), "data" => data, "related" => related,
+      "id" => existing&.fetch("id") || SecureRandom.uuid, "plugin" => plugin["id"],
+      "title" => text(input["title"], 110, "#{plugin['singular']} title", required: true),
+      "description" => text(input["description"], 4_000, "Details"), "data" => data, "related" => related,
       "author" => existing&.fetch("author") || @member_id, "createdAt" => existing&.fetch("createdAt") || timestamp
     }
     existing ? records[records.index(existing)] = item : records.push(item)
     { id: item["id"] }
+  end
+
+  def field_value(fields, field)
+    type, label, id = field.values_at("type", "label", "id")
+    limit = { "textarea" => 3_000, "url" => 500 }.fetch(type, 240)
+    require!(!fields.key?(id) || !fields[id].nil?, 400, "Invalid #{label}.")
+    value = text(fields[id], limit, label, required: field["required"])
+    return value if value.empty?
+
+    case type
+    when "date"
+      require!(date?(value), 400, "#{label} needs a valid date.")
+    when "time"
+      require!(/\A([01]\d|2[0-3]):[0-5]\d\z/.match?(value), 400, "#{label} needs a valid time.")
+    when "number"
+      require!(/\A\d{1,4}\z/.match?(value) && (1..1_000).cover?(value.to_i),
+        400, "#{label} must be between 1 and 1,000.")
+      return value.to_i
+    when "money"
+      return money(value, label)
+    when "url"
+      message = "#{label} must be an HTTP or HTTPS link without embedded credentials."
+      begin
+        url = URI.parse(value)
+        require!(url.is_a?(URI::HTTP) && url.host.present? && !url.userinfo, 400, message)
+        url.path = "/" if url.path.empty?
+        return url.normalize.to_s
+      rescue URI::InvalidURIError
+        raise DomainError.new(400, message)
+      end
+    when "choice"
+      require!(field.fetch("options").include?(value), 400, "Choose a listed option for #{label}.")
+    end
+    value
   end
 
   def validate_capacity!(workflow, data, claims)
@@ -167,7 +172,7 @@ class Workspace
   end
 
   def activity_slots(data)
-    data.fetch("slots") { slots(data["date"], data["endDate"]) }
+    slots(data["date"], data["endDate"])
   end
 
   def remove_record(input)
@@ -225,13 +230,11 @@ class Workspace
     plugin = active_plugin(input["plugin"])
     require!(plugin["workflow"] == "chat", 400, "Choose a conversation.")
     require!(messages.size < 4_000, 409, "The circle has reached its message limit. Remove older messages to make space.")
-    id = text(input["id"], 36, "Message ID", required: true)
-    require!(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/.match?(id), 400, "Invalid message ID.")
-    require!(messages.none? { |message| message["id"] == id }, 409, "This message was already sent.")
-    require!(input.keys.sort == %w[envelope id operation plugin], 400, "Send an encrypted message.")
-    envelope = MessageEnvelope.validate!(input["envelope"], @recipients)
+    require!(input.keys.sort == %w[body operation plugin], 400, "Send a message body.")
+    id = SecureRandom.uuid
+    body = text(input["body"], 2_000, "Message", required: true)
     messages.push("id" => id, "plugin" => plugin["id"], "author" => @member_id,
-      "envelope" => envelope, "createdAt" => timestamp)
+      "body" => body, "createdAt" => timestamp)
     { id: id }
   end
 

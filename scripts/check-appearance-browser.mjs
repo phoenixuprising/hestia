@@ -244,12 +244,12 @@ try {
   await screenshot("signin-dark-mobile-error");
   await contrast('signin-dark-mobile-error');
   assert.deepEqual(apiWrites, ["/api/login"], "Appearance settings caused a server write");
-  session = { account: { id: "fixture-account", handle: "fixture-user", name: "Member", publicKey: "synthetic-public-key" }, circles: [], needsSetup: false };
+  session = { account: { id: "fixture-account", handle: "fixture-user", name: "Member" }, circles: [], needsSetup: false };
   await call("Page.reload");
   await wait("document.querySelector('#app h1')?.textContent==='Find your circle'");
   await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
-  assert.equal(await evaluate("document.querySelector('#modal').open"), true, "Locked account cannot open User settings");
-  await screenshot("locked-account-user-settings");
+  assert.equal(await evaluate("document.querySelector('#modal').open"), true, "Signed-in account without circles cannot open User settings");
+  await screenshot("account-user-settings");
   await call("Page.navigate", { url: origin + "/docs/index.html" });
   await media(true);
   await wait("getComputedStyle(document.body).color==='rgb(230, 238, 229)'");

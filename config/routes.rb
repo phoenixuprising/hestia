@@ -7,14 +7,11 @@ Rails.application.routes.draw do
     post "login", action: :login
     post "register", action: :register
     post "profile", action: :profile
-    post "account-encryption-key", action: :account_encryption_key
     post "logout", action: :logout
     post "accept-invite", action: :accept_invite
-    post "invite-keys", action: :invite_keys
     post "circles", action: :create_circle
     get "circles/:id", action: :show_circle
     post "circles/:id/change", action: :change_circle
-    post "circles/:id/activity-key", action: :activity_key
     post "circles/:id/save-activity", action: :save_activity
     post "circles/:id/send-message", action: :send_message
     post "circles/:id/publish/:key", action: :publish

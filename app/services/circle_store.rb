@@ -7,24 +7,13 @@ class CircleStore
     @db = db
   end
 
-  def initialize_activity_key(row, user_id, wrapped)
-    CircleKeys.new(@db, row.fetch("id")).initialize_for(user_id, wrapped)
-    view(row, user_id)
-  end
-
   def create(user_id, input)
-    require!(input.is_a?(Hash) && input.keys.sort == %w[id key memberProfile settings], 400, "Send encrypted circle details.")
-    id = text(input["id"], 36, "Circle ID", required: true)
-    require!(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/.match?(id), 400, "Invalid circle ID.")
-    require!(!@db.get_first_value("SELECT 1 FROM circles WHERE id=?", [id]), 409, "This circle already exists.")
-    require!(AccountEncryption.new(@db).for_account(user_id), 409, "Set up account encryption to create a circle.")
+    require!(input.is_a?(Hash) && (input.keys - %w[name timeZone]).empty?, 400, "Send circle details.")
+    name, zone = circle(input)
+    id = SecureRandom.uuid
     @db.execute("INSERT INTO circles (id,name,time_zone,workspace) VALUES (?,?,?,?)",
-      [id, "Encrypted circle", "UTC", JSON.generate(Workspace.empty)])
+      [id, name, zone, JSON.generate(Workspace.empty)])
     @db.execute("INSERT INTO members (circle_id,user_id,role) VALUES (?,?,'organizer')", [id, user_id])
-    keys = CircleKeys.new(@db, id)
-    keys.initialize_for(user_id, input["key"])
-    save_settings(id, keys.validate_content(input["settings"], max_bytes: 512))
-    ProfileStore.new(@db).save_member(id, user_id, input["memberProfile"])
     id
   end
 
@@ -42,36 +31,23 @@ class CircleStore
     id, name, zone, role = row.values_at("id", "name", "time_zone", "role")
     workspace ||= Workspace.new(JSON.parse(row.fetch("workspace")), user_id, role)
     members = @db.execute(<<~SQL, [id])
-      SELECT users.id, users.name, members.role, member_profiles.content AS "encryptedProfile" FROM members
-      JOIN users ON members.user_id=users.id
-      LEFT JOIN member_profiles ON member_profiles.circle_id=members.circle_id AND member_profiles.user_id=members.user_id
-      WHERE members.circle_id=?
+      SELECT users.id, users.name, members.role FROM members
+      JOIN users ON members.user_id=users.id WHERE members.circle_id=?
       ORDER BY members.role DESC, users.name
     SQL
-    members.each do |member|
-      raw = member["encryptedProfile"]
-      member["encryptedProfile"] = JSON.parse(raw) if raw
-    end
     invites = role == "organizer" ? @db.execute(<<~SQL, [id, Security.now]) : []
       SELECT id, role, expires_at AS "expiresAt" FROM invites
       WHERE circle_id=? AND expires_at>? ORDER BY expires_at DESC
     SQL
-    circle = { id: id, name: name, timeZone: zone, role: role, **workspace.view, members: members, invites: invites,
-      recipientKeys: AccountEncryption.new(@db).for_circle(id) }
-    keys = CircleKeys.new(@db, id)
-    circle[:activityKeys] = keys.view(user_id)
-    circle[:activityEpoch] = keys.current
-    circle[:encryptedSettings] = encrypted_settings(id)
+    circle = { id: id, name: name, timeZone: zone, role: role, **workspace.view, members: members, invites: invites }
     circle[:publications] = PublicationStore.new(@db).for_circle(id) if role == "organizer"
     circle
   end
 
   def change(row, user_id, input)
     data = JSON.parse(row.fetch("workspace"))
-    recipients = AccountEncryption.new(@db).for_circle(row["id"]) if input["operation"] == "message.send"
-    activity_keys = CircleKeys.new(@db, row["id"]) if input["operation"] == "record.save"
     lender_active = ->(lender_id) { @db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [row["id"], lender_id]) }
-    workspace = Workspace.new(data, user_id, row["role"], recipients: recipients, activity_keys: activity_keys, lender_active: lender_active)
+    workspace = Workspace.new(data, user_id, row["role"], lender_active: lender_active)
     result = workspace.change(input)
     case input["operation"]
     when "record.remove"
@@ -98,43 +74,24 @@ class CircleStore
   end
 
   def settings(row, input)
-    id = row.fetch("id")
-    require!(input.keys == ["settings"], 400, "Send encrypted circle details.")
-    encrypted = CircleKeys.new(@db, id).validate_content(input["settings"], max_bytes: 512)
-    save_settings(id, encrypted)
-    @db.execute("UPDATE circles SET name='Encrypted circle',time_zone='UTC' WHERE id=?", [id])
-    row.merge("name" => "Encrypted circle", "time_zone" => "UTC")
-  end
-
-  def encrypted_settings(id)
-    value = @db.get_first_value("SELECT content FROM circle_settings WHERE circle_id=?", [id])
-    JSON.parse(value) if value
-  end
-
-  def save_settings(id, encrypted)
-    @db.execute(<<~SQL, [id, JSON.generate(encrypted)])
-      INSERT INTO circle_settings VALUES (?,?) ON CONFLICT(circle_id) DO UPDATE SET content=excluded.content
-    SQL
+    require!((input.keys - %w[name timeZone]).empty?, 400, "Send circle details.")
+    name, zone = circle(input)
+    @db.execute("UPDATE circles SET name=?,time_zone=? WHERE id=?", [name, zone, row["id"]])
+    row.merge("name" => name, "time_zone" => zone)
   end
 
   def new_invite(id, input)
-    role, packet, epochs = input.values_at("role", "packet", "epochs")
+    require!(input.keys == ["role"], 400, "Choose an invitation role.")
+    role = input["role"]
     require!(%w[member organizer].include?(role), 400, "Choose an invitation role.")
-    keys = CircleKeys.new(@db, id)
-    require!(keys.current && epochs == keys.epochs, 409, "Refresh the circle before creating its invitation.")
-    require!(packet.is_a?(Hash) && packet.keys.sort == %w[ciphertext nonce] &&
-      MessageEnvelope.encoded_bytes?(packet["nonce"], 12..12) &&
-      MessageEnvelope.encoded_bytes?(packet["ciphertext"], 17..180_000), 400, "Invalid invitation key packet.")
     now = Security.now
     @db.execute("DELETE FROM invites WHERE expires_at<=?", [now])
     require!(@db.get_first_value("SELECT count(*) FROM invites WHERE circle_id=?", [id]) < 25,
       409, "Revoke an outstanding invitation to create another one.")
     code = Security.token
     expires_at = now + 3 * DAY_MS
-    invite_id = SecureRandom.uuid
     @db.execute("INSERT INTO invites (id,token,circle_id,role,expires_at) VALUES (?,?,?,?,?)",
-      [invite_id, Security.digest(code), id, role, expires_at])
-    @db.execute("INSERT INTO invite_key_packets VALUES (?,?)", [invite_id, JSON.generate(packet)])
+      [SecureRandom.uuid, Security.digest(code), id, role, expires_at])
     { code: code, expiresAt: expires_at }
   end
 
@@ -147,22 +104,11 @@ class CircleStore
     invite
   end
 
-  def invite_keys(code)
-    invite = valid_invite(code)
-    id = invite.fetch("circle_id")
-    packet = @db.get_first_value("SELECT packet FROM invite_key_packets WHERE invite_id=?", [invite.fetch("id")])
-    require!(packet, 400, "Ask the organizer for a new invitation.")
-    { circleId: id, epochs: CircleKeys.new(@db, id).epochs, packet: JSON.parse(packet) }
-  end
-
-  def use_invite(invite, user_id, input)
+  def use_invite(invite, user_id)
     id = invite.fetch("circle_id")
     require!(!@db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [id, user_id]),
       409, "You already belong to this circle.")
     @db.execute("INSERT INTO members (circle_id,user_id,role) VALUES (?,?,?)", [id, user_id, invite["role"]])
-    require!(AccountEncryption.new(@db).for_account(user_id), 409, "Set up account encryption to join.")
-    CircleKeys.new(@db, id).grant(user_id, input["activityKeys"])
-    ProfileStore.new(@db).save_member(id, user_id, input["memberProfile"])
     @db.execute("DELETE FROM invites WHERE id=?", [invite["id"]])
     id
   end
@@ -171,12 +117,12 @@ class CircleStore
     @db.execute("DELETE FROM invites WHERE circle_id=? AND id=?", [id, key])
   end
 
-  def remove_member(row, user_id, key, rotation)
+  def remove_member(row, user_id, key)
     id = row.fetch("id")
     require!(key != user_id, 400, "An organizer cannot remove their own membership.")
     @db.execute("DELETE FROM members WHERE circle_id=? AND user_id=?", [id, key])
     require!(@db.changes == 1, 404, "Member not found.")
-    CircleKeys.new(@db, id).rotate(key, rotation)
+    @db.execute("DELETE FROM invites WHERE circle_id=?", [id])
     data = JSON.parse(row.fetch("workspace"))
     data.fetch("commitments").reject! { |item| item["member"] == key }
     workspace = JSON.generate(data)

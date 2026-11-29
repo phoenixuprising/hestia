@@ -18,19 +18,19 @@
     <section aria-labelledby="start"><h2 id="start">Getting started</h2>
       <ol><li>Ask your organizer for the address of your Hestia instance and an invitation. There is no central Hestia account shared across instances.</li>
         <li>Open your invitation, choose your account details, and join the circle. If you already have an account on that instance, sign in and use <strong>Join with an invite</strong>.</li>
-        <li>Visit the aid board or calendar, open an activity, and use its signup action. Back up your encryption key before relying on another device.</li></ol>
+        <li>Visit the aid board or calendar, open an activity, and use its signup action. Sign in with your username and password on another device; no key file is needed.</li></ol>
       <p>Just browsing? An organizer can publish a separate public listing. The app's <strong>Public board</strong> and <strong>Public calendar</strong> show those copies without granting circle membership.</p>
     </section>
     <section aria-labelledby="guides"><h2 id="guides">Choose a guide</h2>
       <div class="guides">
-        <article><h3><a href="./participants.html">For participants</a></h3><p>Join a circle, find activities, manage commitments, and keep access to encrypted content.</p></article>
+        <article><h3><a href="./participants.html">For participants</a></h3><p>Join a circle, find activities, manage commitments, and sign in on another device.</p></article>
         <article><h3><a href="./organizers.html">For organizers</a></h3><p>Invite members, enable utilities, publish carefully, and maintain circle access.</p></article>
         <article><h3><a href="./operators.html">For self-hosting operators</a></h3><p>Install Hestia, configure HTTPS, protect storage, and plan backups and updates.</p></article>
       </div>
     </section>
     <section aria-labelledby="privacy"><h2 id="privacy">Visibility and privacy</h2>
       <p>Circle content is private to its members unless an organizer explicitly publishes a public copy. Public listings contain the fields entered for publication, not the whole private activity. Treat published details as information anyone can read and copy.</p>
-      <p>The browser encrypts new activity details, chat text, circle settings, and display names. The server still knows operational information such as usernames, circle membership, signup bookkeeping, and pledge amounts. Encryption is not a promise that every field is hidden from the operator.</p>
+      <p>Content is not end-to-end encrypted. The server operator and database backups can read activity details, messages, profiles, and circle settings. Use HTTPS for transport and share only necessary information. Passkeys and PRF-based encryption are deferred.</p>
       <p>Read <a href="./participants.html#privacy">participant privacy guidance</a> and the project's <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/security-decisions.md" rel="noreferrer">security decisions and open questions on GitHub</a>.</p>
     </section>
     <section aria-labelledby="more"><h2 id="more">More about the project</h2>

@@ -1,50 +1,40 @@
 # Security decisions
 
-This working log records Hestia’s security choices and supplies the evidence for a future public threat model. The implementation described here is proposed in the work for issue #1. Update the status and evidence for each decision as the implementation changes.
+This log describes the current implementation and its limits. It is not a claim of a complete security audit.
 
-## Decisions recorded November 26, 2026
+## Basic login and server-readable content — November 29, 2026
 
-### Keep the browser as the trusted endpoint
+The maintainer has deferred passkey authentication and PRF-based content encryption and removed browser-side encryption/key management. Accounts use a username, password, and display name. Normal sign-in on a fresh browser gives access without importing or transferring a key file. No password recovery, administrator reset, or device-approval mechanism is introduced.
 
-Private content should be encrypted in the browser before it reaches Rails. The browser generates the account key pair and retains the private key. Rails holds public keys and wrapped content keys. This protects covered content from someone who obtains the database or a backup without the client keys. Users trust the web app that their instance serves and the public keys it supplies. An operator who can replace the delivered JavaScript can capture keys or plaintext when a user opens the app. [Proton Drive threat model](https://proton.me/blog/proton-drive-threat-model) · [Proton on web and installed client trust](https://proton.me/blog/cryptographic-architecture-response) · [Hestia browser encryption](../web/message-encryption.mjs)
+Rails receives passwords during setup/sign-in over the configured origin; production deployments must use HTTPS. Passwords are salted and hashed with scrypt. Session and invitation tokens are random, with only SHA-256 hashes stored in the database. Cookies are HttpOnly and SameSite, with Secure on HTTPS. Existing throttling, same-origin JSON checks, body-size limits, and CSP remain. [Security implementation](../app/services/security.rb) · [Request boundary](../app/services/request_boundary.rb) · [Account sessions](../app/services/account_store.rb) · [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
 
-### Share keys according to circle membership
+### Who can read private data
 
-New chat messages are encrypted for the current members. New members receive keys for historical circle activities, settings, and member profiles through the invitation, and receive chat messages sent after joining. Removing a member rotates the circle key for subsequent writes and invalidates outstanding invitations. Former members may retain anything they could already decrypt. Account holders can back up their private key to a file and import it on another device. Anyone with that file and the corresponding encrypted data can decrypt it. [Proton Calendar security model](https://proton.me/blog/protoncalendar-security-model) · [Proton Mail key storage](https://proton.me/support/how-is-the-private-key-stored) · [Hestia circle keys](../app/services/circle_keys.rb)
-
-### Publish an explicit public copy
-
-Organizers can publish a title, summary, date, and time in a separate listing. Anyone with access to the instance can browse the public copy. The public API reads only that copy. Unpublishing takes it off Hestia’s public pages. Visitors may have already saved or shared it. [Publication store](../app/services/publication_store.rb)
-
-### Leave existing data in its original format
-
-The current work targets new writes. Existing messages and records, including synthetic sample data, may contain plaintext. Older backups retain the contents and protections they had when created.
-
-### Keep item-sharing content encrypted and loans within the circle
-
-The item-sharing implementation for [issue #16](https://github.com/phoenixuprising/hestia/issues/16) reuses the existing browser-encrypted activity format for item names, descriptions, and borrowing instructions. Current circle members hold the existing circle keys through their account key grants; Rails receives ciphertext, not this private content or private keys. Only the lender can edit or remove a listing. The API and UI reject public publishing for the `lending` workflow. Membership checks apply to every read, checkout, and return, and only the current borrower or lender can return an item. [Domain rules](../app/services/item_sharing.rb) · [Workspace authorization](../app/services/workspace.rb) · [Publication rejection](../app/services/publication_store.rb)
-
-Rails stores active loan IDs, listing/lender identifiers, borrower identifiers, and checkout timestamps as operational metadata so it can authorize returns and serialize checkout in a database write transaction. All current circle members can read these active loan details; guests and nonmembers cannot. Returns delete the active loan entry rather than retaining loan history. A stale return must name its original loan ID and cannot release a later loan. Member removal revokes access but does not automatically claim an item has been returned. Checkout rechecks the lender's current membership inside the same write transaction. A departed lender cannot receive new loans, and a borrower who remains in the circle can still return an existing loan without restoring the departed lender's access. Listings are not automatically reassigned or deleted. An existing database or backup can reveal operational loan metadata, but not new encrypted item content without the client keys. The self-hosted operator remains trusted to serve the client and enforce metadata integrity; a malicious operator or compromised browser is not prevented from manipulating operational metadata or capturing client plaintext by this feature.
-
-This follows Proton Calendar's explicit separation between encrypted private event content and server-readable properties needed for its workflow, without claiming Proton's signed-metadata guarantees: Hestia's active loan metadata is authorized and transactionally enforced by Rails, not cryptographically signed. Proton Drive's threat model also distinguishes encrypted data at rest from compromised endpoints and modified web clients; those same client-trust limitations apply to a self-hosted Hestia instance. No new key distribution, recovery, or authentication mechanism is introduced. [Proton Calendar security model, “Event splitting”](https://proton.me/blog/protoncalendar-security-model) · [Proton Drive threat model](https://proton.me/blog/proton-drive-threat-model)
-
-## What the instance can see
-
-| Data | Protection in the proposed implementation | What Rails can read |
+| Data | Current protection | What the server/database backup can reveal |
 | --- | --- | --- |
-| Chat | Browser encryption for new message bodies | Conversation, author, timestamp, and recipient identifiers |
-| Private activities | Browser encryption for titles, descriptions, dates, and custom details | Record and author identifiers, utility, links between records, timestamps, signup capacity, and opaque delivery slots and assignments |
-| Profiles and circle settings | Browser encryption for display names, circle names, and time zones | Usernames, circle and account identifiers, roles, membership, and enabled utilities |
-| Sign-in and invitations | TLS on remote deployments. SQLite stores password verifiers and hashes of session and invitation tokens. | Passwords during sign-in, session and invitation data needed to authorize requests, and invitation roles and expirations |
-| Pledges | Fundraising goals are encrypted as activity content. Pledge amounts are currently readable by Rails. | Individual pledge amounts and the calculated total |
-| Published listings | Separate public copy | Every published field |
-| Item sharing | Existing browser encryption for names, descriptions, and instructions; circle-only API access | Listing/lender identifiers, active loan ID, borrower ID, checkout time, and availability; no returned-loan history is kept by the application |
+| Messages, activity details, profiles, circle settings | Membership-based app authorization; HTTPS in transit | Complete plaintext content, names, dates, and timestamps |
+| Membership, commitments, pledges, item loans | Per-request authorization and serialized write transactions | Roles, participants, amounts, active loan identifiers and checkout times |
+| Credentials | Salted scrypt password verifiers; hashed random session/invite tokens | Usernames, password verifiers and authorization metadata; no stored plaintext passwords or raw tokens |
+| Public listings | Explicitly submitted public copy | All published fields are intentionally public |
 
-The published threat model should document operational metadata as carefully as encrypted content. Proton Calendar, for example, names the event properties its service can access to deliver notifications. Hestia’s metadata follows its own workflows. [Proton Calendar privacy policy](https://proton.me/calendar/privacy-policy) · [Hestia architecture](architecture.md)
+The instance operator is trusted with private content. A stolen database or unencrypted backup exposes that content. Encrypt backups separately, restrict access, minimize collection, and keep private content out of logs. This implementation does **not** provide end-to-end encryption or hide content from the operator. HTTPS does not change that boundary.
 
-## Open decisions and research
+Rails checks membership on every private circle read/write and organizer privileges on membership, settings, invitations, and publication actions. A former member loses future app access but can retain previously copied content. New members can read existing circle history. Removing a member cancels outstanding invitations and releases commitments; it does not delete their messages/activities or pretend borrowed physical items have been returned. [Circle authorization](../app/services/circle_store.rb) · [Workspace rules](../app/services/workspace.rb)
 
-- **Pledges and shared totals.** Decide whether to retain shared totals with a verifiable encrypted aggregation design or encrypt individual pledges and remove the shared total. Ruby Lockbox is an option for at-rest protection of data Rails needs to read. Its standard Rails setup gives Rails the decryption key. The decision is still open. [Issue #1](https://github.com/phoenixuprising/hestia/issues/1) · [Lockbox key setup](https://github.com/ankane/lockbox#key-generation)
-- **Recipient key verification.** Hestia currently relies on the instance’s public-key directory. Investigate Proton’s key verification and transparency designs for detecting substituted keys, including what can be independently verified in a small, self-hosted instance. [Proton Key Transparency](https://proton.me/support/key-transparency)
-- **Device enrollment and recovery.** Evaluate an encrypted server-held backup of the browser key and distinguish access to the account from recovery of content. Compare exposure to password guessing and the implications of an operator-controlled reset. [Proton Mail key storage](https://proton.me/support/how-is-the-private-key-stored)
-- **Publication coverage.** Before publishing, verify the data inventory against API responses, SQLite, backups, logs, browser storage, and planned integrations. Describe the guarantees and limits for a stolen backup, a malicious or compromised instance, a compromised browser, a former member, and anyone with a public or invitation link.
+### Explicit public copies and item sharing
+
+Public endpoints select only the separately submitted title, summary, date and time from the publications table, never arbitrary fields from private records. Publication requires an organizer. Removing an activity or disabling its utility also removes its public copy. Unpublishing cannot recall saved copies. [Publication store](../app/services/publication_store.rb)
+
+Item sharing stays circle-only and rejects public publishing. Only the lender edits/removes a listing; only lender/borrower returns the specific current loan. Checkout and return use the existing transactional capacity/authorization model. Returned loans are deleted, not retained as application history. Member removal preserves an active physical loan; a departed lender cannot receive new checkouts. Listing content is now server-readable like other activities. [Item-sharing rules](../app/services/item_sharing.rb)
+
+### Fresh database, no automatic conversion
+
+The plaintext storage baseline is `001_plaintext`. Startup rejects previous encrypted schemas, previous migration markers, and unversioned application tables before rewriting application schema/data. It does not decrypt or silently discard existing ciphertext. Plaintext exports/imports must use matching versions and table sets. Preserve old databases, backups, and browser-held keys; converting old encrypted content or resetting a live installation requires a separate explicit decision. [Storage guard](../app/services/database.rb) · [Backup and transfer](database.md)
+
+## Historical encryption work and deferred research
+
+The November 26 browser-encryption design and subsequent item-sharing implementation used account RSA keys, per-message/circle AES keys, browser key files, and encrypted invitation packets. That implementation is superseded by the basic-login decision above, not a guarantee of this version. Its historical code remains in [the encryption commit](https://github.com/phoenixuprising/hestia/commit/d9acf0d1229b17b5920f8a9f73a89702f6d49584). Older backups retain their original format and protections.
+
+Future passkey/PRF work must define account authentication separately from content-key recovery and explain unsupported devices, lost credentials, and the trusted-client boundary before implementation. The previous OPAQUE compatibility spike is research only, not a runtime login dependency. [Unlock design issue](https://github.com/phoenixuprising/hestia/issues/20) · [OPAQUE spike](opaque-auth-spike.md)
+
+Proton's models remain useful reference points, not protections Hestia currently implements: [Proton Drive threat model](https://proton.me/blog/proton-drive-threat-model), [web-client trust](https://proton.me/blog/cryptographic-architecture-response), [Calendar security model](https://proton.me/blog/protoncalendar-security-model), and [private-key storage](https://proton.me/support/how-is-the-private-key-stored). Unlike their encrypted-content designs, current Hestia deliberately trusts its server with plaintext. Any future proposal must state precisely what the server learns, who holds keys, and how recovery works.
