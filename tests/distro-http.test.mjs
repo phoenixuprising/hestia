@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { testDatabase } from "./support/database.mjs";
+import { testServer } from "./support/server.mjs";
+import { createDistroHandlers } from "../web/distro-actions.mjs";
+import { renderDistros } from "../web/distro-views.mjs";
+
+test("distro separates private details from public copies and protects guest edit capability", { timeout: 60_000 }, async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hestia-distro-smoke-"));
+  const db = await testDatabase(t, dir);
+  const reservation = createServer().listen(0, "127.0.0.1");
+  await once(reservation, "listening");
+  const { port } = reservation.address();
+  await new Promise(resolve => reservation.close(resolve));
+  const origin = "http://127.0.0.1:" + port;
+  const code = "distro-test-bootstrap-fixture";
+  const server = testServer({ env: { ...db.env, PORT: String(port), BIND_HOST: "127.0.0.1",
+    APP_ORIGIN: origin, BOOTSTRAP_TOKEN: code } });
+  t.after(async () => { try { await server.stop(); } finally { await rm(dir, { recursive: true, force: true }); } });
+  await server.start();
+
+  async function api(route, { body, status = 200, cookie } = {}) {
+    const headers = cookie ? { Cookie: cookie } : {};
+    const response = await fetch(origin + "/api/" + route, body ? {
+      method: "POST", headers: { ...headers, Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    } : { headers });
+    const data = await response.json();
+    assert.equal(response.status, status, JSON.stringify(data));
+    return { data, cookie: response.headers.get("set-cookie")?.split(";")[0] };
+  }
+  const id = crypto.randomUUID(), slot = crypto.randomUUID();
+  const {data: owner, cookie} = await api("setup", {body: {
+    code, handle: "rowan", name: "Fixture Organizer", password: "fixture password for distro",
+    circleName: "Fixture circle", timeZone: "UTC"
+  }});
+  assert.ok(cookie);
+  const circleId = owner.selectedCircle;
+  const circleRoute = "circles/" + circleId;
+  const publicRoute = "public-distros/" + circleId + "/" + id;
+  const change = (body, status = 200) => api(circleRoute + "/change", {body, cookie, status});
+  const date = offset => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const plan = {title: "Private meal fixture", slug: "fixture-meal", key: 123456, zone: "UTC",
+    slots: [{id: slot, rule: "once", date: date(7), time: "15:00", place: "Synthetic picnic shelter"}], moves: {}};
+  const publicPlan = {...plan, title: "Published meal fixture", slug: "published-meal", slots: [{...plan.slots[0], place: "Public park"}]};
+  const payload = {operation: "distro.save", id, slots: [slot], revision: 0, plan};
+  await change(payload, 404);
+  await change({operation: "plugin.set", plugin: "distros", enabled: true});
+  const {data: saved} = await change(payload);
+  const stored = saved.circle.distros.find(entry => entry.id === id);
+  assert.deepEqual(stored.plan, plan);
+  await api(circleRoute, {status: 401});
+  await api(publicRoute, {status: 404});
+  await change({...payload, public: publicPlan, revision: stored.revision});
+  const {data: published} = await api(publicRoute);
+  assert.deepEqual(published.public, publicPlan);
+  assert.equal(published.creator, undefined);
+  assert.equal(published.plan, undefined);
+  assert.ok(!JSON.stringify(published).includes(plan.title));
+  assert.ok(!JSON.stringify(published).includes(plan.slots[0].place));
+  const target = {meal: slot + "." + plan.key, slot, date: plan.slots[0].date};
+  const food = {operation: "distro.contribution", id, entry: crypto.randomUUID(), type: "food", ...target,
+    details: {name: "Private bread", ingredients: "Private recipe", allergens: ["Wheat"]},
+    public: {name: "Published bread"}};
+  await change({...food, date: date(8)}, 404);
+  const {data: privateFood} = await change(food);
+  const storedFood = privateFood.circle.distros[0].contributions.find(item => item.id === food.entry);
+  assert.equal(storedFood.details.ingredients, "Private recipe");
+  assert.deepEqual(storedFood.details.allergens, ["Wheat"]);
+  const publishedFood = (await api(publicRoute)).data.contributions.find(item => item.id === food.entry);
+  assert.equal(publishedFood.public.name, "Published bread");
+  assert.equal(publishedFood.public.ingredients, "");
+  assert.equal(publishedFood.details, undefined);
+  assert.equal(publishedFood.editInWorkspace, undefined);
+  const {data: publicOwnerView} = await api(publicRoute, {cookie});
+  assert.equal(publicOwnerView.contributions.find(item => item.id === food.entry).editInWorkspace, true);
+  const state = {account: owner.account, circles: owner.circles, circle: {id: "another-circle"},
+    distroPublic: {entry: publicOwnerView}, route: {circleId, target: target.meal}};
+  assert.match(renderDistros(state), /Edit Published bread in workspace/);
+  assert.doesNotMatch(renderDistros({...state, circles: []}), /data-action="distro-edit-item"/);
+  let modal;
+  const handlers = createDistroHandlers({state, run: task => task(),
+    async selectCircle(selected, reset) {
+      assert.equal(selected, circleId);
+      assert.equal(reset, false);
+      state.circle = (await api(circleRoute, {cookie})).data;
+    },
+    navigate(route) {
+      assert.equal(route, "distros/" + plan.slug + "/" + target.meal);
+      state.distroPublic = null;
+      state.route = {slug: plan.slug, target: target.meal};
+    },
+    showModal(markup) { modal = markup; }
+  });
+  await handlers.action["distro-edit-item"]({dataset: {id: food.entry}});
+  assert.match(modal, /Private recipe/);
+  assert.match(modal, /Cancel signup/);
+  await api(publicRoute, {body: {operation: "distro.cancel", entry: food.entry}, cookie, status: 403});
+  await change({operation: "distro.cancel", id, entry: food.entry});
+
+  const publicFood = {...food, entry: crypto.randomUUID()};
+  const {data: publicReceipt} = await api(publicRoute, {body: publicFood, cookie});
+  const publicItem = publicReceipt.distro.contributions.find(item => item.id === publicFood.entry);
+  assert.equal(publicItem.mine, true);
+  assert.equal(publicItem.editInWorkspace, undefined);
+  assert.match(renderDistros({...state, distroPublic: {entry: publicReceipt.distro}, route: {circleId, target: target.meal}}),
+    /aria-label="Edit Published bread"/);
+  await api(publicRoute, {body: {...publicFood, public: {name: "Updated bread"}}, cookie});
+  await api(publicRoute, {body: {operation: "distro.cancel", entry: publicFood.entry}, cookie});
+
+  const needId = crypto.randomUUID();
+  const need = {operation: "distro.need", entry: needId, type: "supplies", amount: 2, ...target,
+    public: {name: "Fixture plates", unit: "packs"}};
+  await api(publicRoute, {body: need, status: 401});
+  await api(publicRoute, {body: need, cookie});
+  const entry = crypto.randomUUID();
+  const claim = {operation: "distro.contribution", entry, type: "supplies", need: needId, ...target,
+    public: {name: "Fixture claim", unit: "packs", email: "fixture@example.invalid"}};
+  await api(publicRoute, {body: {...claim, date: date(8), quantity: 1}, status: 404});
+  await api(publicRoute, {body: claim, status: 409});
+  const {data: receipt} = await api(publicRoute, {body: {...claim, quantity: 1}});
+  assert.ok(receipt.editToken);
+  const item = receipt.distro.contributions.find(item => item.id === entry);
+  assert.equal(item.quantity, 1);
+  assert.equal(item.public.name, "Fixture plates");
+  assert.equal(item.public.email, undefined);
+  assert.equal(item.author, undefined);
+  assert.equal(item.token, undefined);
+  await api(publicRoute, {body: {...claim, entry: crypto.randomUUID(), quantity: 2}, status: 409});
+  await api(publicRoute, {body: {...claim, quantity: 2}, status: 404});
+  const latest = (await api(circleRoute, {cookie})).data.distros[0];
+  const newDate = date(8);
+  const move = current => ({...current, moves: {[target.meal]: {...current.slots[0], slot, date: newDate}}});
+  await change({...payload, plan: move(plan), public: move(publicPlan), revision: latest.revision});
+  await api(publicRoute, {body: {...claim, quantity: 2, token: receipt.editToken}, status: 404});
+  await api(publicRoute, {body: {...claim, date: newDate, quantity: 2, token: receipt.editToken}});
+  await api(publicRoute, {body: {operation: "distro.cancel", entry, token: receipt.editToken}});
+  assert.deepEqual((await api(publicRoute)).data.contributions, []);
+
+});

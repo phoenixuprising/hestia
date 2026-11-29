@@ -16,6 +16,7 @@ Rails receives passwords during setup/sign-in over the configured origin; produc
 | Membership, commitments, pledges, item loans | Per-request authorization and serialized write transactions | Roles, participants, amounts, active loan identifiers and checkout times |
 | Credentials | Salted scrypt password verifiers; hashed random session/invite tokens | Usernames, password verifiers and authorization metadata; no stored plaintext passwords or raw tokens |
 | Public listings | Explicitly submitted public copy | All published fields are intentionally public |
+| Distros | Circle membership for private details, explicit public copies, hashed guest edit tokens | Private plans and item details, published copies, and contribution metadata |
 
 The instance operator is trusted with private content. A stolen database or unencrypted backup exposes that content. Encrypt backups separately, restrict access, minimize collection, and keep private content out of logs. This implementation does **not** provide end-to-end encryption or hide content from the operator. HTTPS does not change that boundary.
 
@@ -26,6 +27,12 @@ Rails checks membership on every private circle read/write and organizer privile
 Public endpoints select only the separately submitted title, summary, date and time from the publications table, never arbitrary fields from private records. Publication requires an organizer. Removing an activity or disabling its utility also removes its public copy. Unpublishing cannot recall saved copies. [Publication store](../app/services/publication_store.rb)
 
 Item sharing stays circle-only and rejects public publishing. Only the lender edits/removes a listing; only lender/borrower returns the specific current loan. Checkout and return use the existing transactional capacity/authorization model. Returned loans are deleted, not retained as application history. Member removal preserves an active physical loan; a departed lender cannot receive new checkouts. Listing content is now server-readable like other activities. [Item-sharing rules](../app/services/item_sharing.rb)
+
+### Private and published distros
+
+Rails stores private distro plans and item details in the circle workspace. Current circle members can read them, and the operator and database backups can see them. The public API returns the explicitly published schedule and item copies. Private contributions toward a public need affect its remaining amount through aggregate quantities. The projection follows Proton Calendar’s distinction between event content and the information required to run a workflow. Hestia enforces access in Rails and trusts the server with plaintext. [Distro storage and public projection](../app/services/distro_store.rb) · [Proton Calendar security model](https://proton.me/blog/protoncalendar-security-model)
+
+Guests receive a random edit token for one contribution. Rails stores its digest. The browser keeps the token in the link fragment and sends it in the request body for edits and cancellations. Anyone with the link can manage that contribution. Rails serializes writes so simultaneous signups respect the remaining amount. [Public distro route](../app/controllers/api_controller.rb) · [Token and quantity checks](../app/services/distro_store.rb)
 
 ### Fresh database, no automatic conversion
 

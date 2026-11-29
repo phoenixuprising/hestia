@@ -96,6 +96,7 @@ class Workspace
     require!((input.keys - %w[operation id plugin title description related data]).empty?, 400, "Unexpected activity fields.")
     plugin = active_plugin(input["plugin"])
     require!(plugin["workflow"] != "chat", 400, "Use the conversation to send a message.")
+    require!(plugin["workflow"] != "distro", 400, "Use the distro form.")
     existing = find_record(input["id"]).first if input.key?("id")
     if existing
       require!(existing["plugin"] == plugin["id"], 400, "An activity belongs to its original utility.")

@@ -27,9 +27,9 @@ class CircleStore
     row
   end
 
-  def view(row, user_id, workspace = nil)
+  def view(row, user_id, data = JSON.parse(row.fetch("workspace")))
     id, name, zone, role = row.values_at("id", "name", "time_zone", "role")
-    workspace ||= Workspace.new(JSON.parse(row.fetch("workspace")), user_id, role)
+    workspace = Workspace.new(data, user_id, role)
     members = @db.execute(<<~SQL, [id])
       SELECT users.id, users.name, members.role FROM members
       JOIN users ON members.user_id=users.id WHERE members.circle_id=?
@@ -40,12 +40,25 @@ class CircleStore
       WHERE circle_id=? AND expires_at>? ORDER BY expires_at DESC
     SQL
     circle = { id: id, name: name, timeZone: zone, role: role, **workspace.view, members: members, invites: invites }
+    distros = DistroStore.new(data, user_id, role)
+    circle[:distros] = distros.view if distros.enabled?
     circle[:publications] = PublicationStore.new(@db).for_circle(id) if role == "organizer"
     circle
   end
 
   def change(row, user_id, input)
     data = JSON.parse(row.fetch("workspace"))
+    result = if input["operation"].is_a?(String) && input["operation"].start_with?("distro.")
+      member_exists = ->(id) { @db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [row["id"], id]) }
+      DistroStore.new(data, user_id, row["role"], member_exists: member_exists).change(input)
+    else
+      change_workspace(row, user_id, data, input)
+    end
+    @db.execute("UPDATE circles SET workspace=? WHERE id=?", [JSON.generate(data), row["id"]])
+    result.merge(circle: view(row, user_id, data))
+  end
+
+  private def change_workspace(row, user_id, data, input)
     lender_active = ->(lender_id) { @db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [row["id"], lender_id]) }
     workspace = Workspace.new(data, user_id, row["role"], lender_active: lender_active)
     result = workspace.change(input)
@@ -55,8 +68,7 @@ class CircleStore
     when "plugin.set"
       PublicationStore.new(@db).unpublish_utility(row["id"], input["plugin"]) unless input["enabled"]
     end
-    @db.execute("UPDATE circles SET workspace=? WHERE id=?", [JSON.generate(data), row["id"]])
-    result.merge(circle: view(row, user_id, workspace))
+    result
   end
 
   def publish(row, user_id, record_id, input)

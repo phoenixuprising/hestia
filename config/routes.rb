@@ -1,6 +1,11 @@
 Rails.application.routes.draw do
+  get "distros", to: redirect("/#/distros")
+  get "distros/:slug", to: redirect("/#/distros/%{slug}"), constraints: { slug: /[a-z0-9]+(?:-[a-z0-9]+)*/ }
+
   scope "/api", controller: :api, defaults: { format: :json } do
     get "session", action: :show_session
+    get "public-distros/:circle/:distro", action: :public_distro
+    post "public-distros/:circle/:distro", action: :change_public_distro
     get "public-listings", action: :public_listings
     get "public-listings/:key", action: :public_listing
     post "setup", action: :setup
