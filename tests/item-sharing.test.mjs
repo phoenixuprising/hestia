@@ -9,10 +9,8 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { testDatabase } from "./support/database.mjs";
 import { testFetch as fetch, testServer } from "./support/server.mjs";
-import { createMessageIdentity, encryptAccountProfile } from "../web/message-encryption.mjs";
-import { acceptInvitation, decryptActivity, encryptActivity, encryptCircleSettings, encryptMemberProfile, makeInvitation, newActivityKey, wrapActivityKey } from "../web/activity-encryption.mjs";
 
-test("item sharing is encrypted, circle-only, lender-managed, and transactionally exclusive", { timeout: 90000 }, async t => {
+test("item sharing is circle-only, lender-managed, and transactionally exclusive", { timeout: 90000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "hestia-item-sharing-"));
   const pluginDir = path.join(dir, "plugins");
   await mkdir(pluginDir);
@@ -48,39 +46,21 @@ test("item sharing is encrypted, circle-only, lender-managed, and transactionall
     assert.equal(response.status, status, JSON.stringify(data));
     return { ...data, cookie: response.headers.get("set-cookie")?.split(";")[0] };
   }
-  const key = await newActivityKey();
-  const identity = await createMessageIdentity();
-  const circleId = crypto.randomUUID();
-  async function circleInput(id, recipient, name) {
-    return {
-      id, key: await wrapActivityKey(id, 1, key, recipient),
-      settings: await encryptCircleSettings(id, 1, { name, timeZone: "UTC" }, key),
-      memberProfile: await encryptMemberProfile(id, 1, recipient, "Organizer Fixture", key)
-    };
-  }
   const owner = await api("setup", { body: {
-    code: setupCode, handle: "rowan", password, publicKey: identity.publicKey,
-    profile: await encryptAccountProfile("rowan", "Organizer Fixture", identity.publicKey),
-    circle: await circleInput(circleId, identity.publicKey, "Tool Circle Fixture")
+    code: setupCode, handle: "rowan", name: "Organizer Fixture", password,
+    circleName: "Tool Circle Fixture", timeZone: "UTC"
   } });
+  const circleId = owner.selectedCircle;
   const base = "circles/" + circleId;
   async function register(handle, target = circleId) {
-    const memberIdentity = await createMessageIdentity();
-    const { secret, ...invitation } = await makeInvitation(target, { 1: key });
-    const invite = await api("circles/" + target + "/invite", { cookie: owner.cookie, body: { role: "member", ...invitation } });
-    const packet = await api("invite-keys", { body: { code: invite.code } });
-    return api("register", { body: {
-      code: invite.code, handle, password, publicKey: memberIdentity.publicKey,
-      activityKeys: await acceptInvitation(packet, secret, memberIdentity.publicKey),
-      memberProfile: await encryptMemberProfile(target, 1, memberIdentity.publicKey, handle + " Fixture", key),
-      profile: await encryptAccountProfile(handle, handle + " Fixture", memberIdentity.publicKey)
-    } });
+    const invite = await api("circles/" + target + "/invite", { cookie: owner.cookie, body: { role: "member" } });
+    return api("register", { body: { code: invite.code, handle, name: handle + " Fixture", password } });
   }
   const lender = await register("mara");
   const firstBorrower = await register("sage");
   const secondBorrower = await register("noor");
-  const otherId = crypto.randomUUID();
-  await api("circles", { cookie: owner.cookie, body: await circleInput(otherId, identity.publicKey, "Unrelated Circle Fixture") });
+  const other = await api("circles", { cookie: owner.cookie, body: { name: "Unrelated Circle Fixture", timeZone: "UTC" } });
+  const otherId = other.selectedCircle;
   const outsider = await register("ellis", otherId);
   const change = (input, actor = owner, status = 200) => api(base + "/change", { cookie: actor.cookie, body: input, status });
   const view = (actor = owner) => api(base, { cookie: actor.cookie });
@@ -105,7 +85,7 @@ test("item sharing is encrypted, circle-only, lender-managed, and transactionall
   const enabled = { operation: "plugin.set", plugin: plugin.id, enabled: true };
   await change(enabled, lender, 403);
   async function payload(title, extra = {}) {
-    return encryptActivity(await view(), plugin, { title, data: {}, ...extra }, key);
+    return { plugin: plugin.id, title, data: {}, ...extra };
   }
   await api(base + "/save-activity", { cookie: lender.cookie, body: await payload("Not enabled"), status: 404 });
   await change(enabled);
@@ -119,27 +99,21 @@ test("item sharing is encrypted, circle-only, lender-managed, and transactionall
   const wire = item(saved.circle, id);
   available(wire);
   assert.equal(wire.author, lender.account.id);
-  assert.equal(wire.title, undefined);
-  assert.equal(wire.description, undefined);
-  assert.deepEqual(wire.data, {});
-  assert.deepEqual(await decryptActivity(circleId, wire, key, plugin), {
-    title: name, description, data: { instructions }, slotMap: undefined
-  });
-  await assert.rejects(decryptActivity(crypto.randomUUID(), wire, key, plugin));
-  await assert.rejects(decryptActivity(circleId, { ...wire, id: crypto.randomUUID() }, key, plugin));
-  await assert.rejects(decryptActivity(circleId, { ...wire, plugin: "events" }, key, plugin));
-  await assert.rejects(decryptActivity(circleId, wire, await newActivityKey(), plugin));
+  assert.equal(wire.title, name);
+  assert.equal(wire.description, description);
+  assert.deepEqual(wire.data, { instructions });
   const minimal = await api(base + "/save-activity", { cookie: lender.cookie, body: await payload("Name-only item fixture") });
   available(item(minimal.circle, minimal.id));
-  await assert.rejects(payload("  "), /required/);
-  await assert.rejects(payload("Invalid instructions", { data: { instructions: "x".repeat(3001) } }), /at most 3000/);
+  await api(base + "/save-activity", { cookie: lender.cookie, body: await payload("  "), status: 400 });
+  await api(base + "/save-activity", { cookie: lender.cookie,
+    body: await payload("Invalid instructions", { data: { instructions: "x".repeat(3001) } }), status: 400 });
 
   const edit = await payload("Renamed by someone else", { id });
   await api(base + "/save-activity", { cookie: owner.cookie, body: edit, status: 403 });
   await api(base + "/save-activity", { cookie: firstBorrower.cookie, body: edit, status: 403 });
   await api(base + "/save-activity", { cookie: lender.cookie, body: { ...edit, author: owner.account.id }, status: 400 });
-  await api(base + "/save-activity", { cookie: lender.cookie, body: { ...edit, title: "Plaintext item name" }, status: 400 });
-  await api(base + "/save-activity", { cookie: lender.cookie, body: { ...edit, data: { instructions: "Plaintext instructions" } }, status: 400 });
+  await api(base + "/save-activity", { cookie: lender.cookie, body: { ...edit, content: { ciphertext: "obsolete" } }, status: 400 });
+  await api(base + "/save-activity", { cookie: lender.cookie, body: { ...edit, data: { unexpected: "field" } }, status: 400 });
   await api(base + "/save-activity", { cookie: lender.cookie, body: { ...edit, plugin: "events" }, status: 400 });
   await change({ operation: "record.remove", id }, owner, 403);
   await change({ operation: "record.remove", id }, firstBorrower, 403);
@@ -230,16 +204,11 @@ test("item sharing is encrypted, circle-only, lender-managed, and transactionall
   const stored = [await readFile(snapshot)];
   if (database.env.DB_ADAPTER === "sqlite3") stored.push(await readFile(database.env.DB_PATH));
   for (const bytes of stored) {
-    for (const plaintext of [name, instructions, description, "Name-only item fixture"]) assert.ok(!bytes.includes(plaintext), plaintext);
+    for (const plaintext of [name, instructions, description, "Name-only item fixture"]) assert.ok(bytes.includes(plaintext), plaintext);
   }
   await Promise.all(servers.map(server => server.start()));
   assert.equal(item((await view()), id).progress.loan.id, thirdLoan.id);
-  const rotationKey = await newActivityKey();
-  const members = (await view()).members.filter(member => member.id !== firstBorrower.account.id);
-  const circle = await view();
-  const shares = Object.fromEntries(await Promise.all(members.map(async member => [member.id,
-    await wrapActivityKey(circleId, 2, rotationKey, circle.recipientKeys[member.id])])));
-  await api(base + "/remove-member/" + firstBorrower.account.id, { cookie: owner.cookie, body: { rotation: { previousEpoch: 1, shares } } });
+  await api(base + "/remove-member/" + firstBorrower.account.id, { cookie: owner.cookie, body: {} });
   await change({ operation: "loan.return", id, loanId: thirdLoan.id }, firstBorrower, 404);
   assert.equal(item((await view()), id).progress.loan.id, thirdLoan.id, "Removing a borrower must not pretend the physical item was returned");
   await change({ operation: "loan.return", id, loanId: thirdLoan.id }, lender);
@@ -247,13 +216,7 @@ test("item sharing is encrypted, circle-only, lender-managed, and transactionall
   assert.equal(item((await view()), minimal.id), undefined);
   const finalCheckout = await change(checkout, secondBorrower);
   const finalLoan = item(finalCheckout.circle, id).progress.loan;
-  const beforeLenderRemoval = await view();
-  const nextKey = await newActivityKey();
-  const remainingShares = Object.fromEntries(await Promise.all(beforeLenderRemoval.members
-    .filter(member => member.id !== lender.account.id).map(async member => [member.id,
-      await wrapActivityKey(circleId, 3, nextKey, beforeLenderRemoval.recipientKeys[member.id])])));
-  await api(base + "/remove-member/" + lender.account.id, { cookie: owner.cookie,
-    body: { rotation: { previousEpoch: 2, shares: remainingShares } } });
+  await api(base + "/remove-member/" + lender.account.id, { cookie: owner.cookie, body: {} });
   const finalReturn = { operation: "loan.return", id, loanId: finalLoan.id };
   await api(base, { cookie: lender.cookie, status: 404 });
   await change(finalReturn, lender, 404);

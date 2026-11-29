@@ -5,26 +5,11 @@ CREATE TABLE IF NOT EXISTS users (
   password TEXT NOT NULL
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS account_encryption_keys (
-  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  public_key TEXT NOT NULL
-) STRICT;
-
-CREATE TABLE IF NOT EXISTS account_profiles (
-  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  content TEXT NOT NULL CHECK(json_valid(content))
-) STRICT;
-
 CREATE TABLE IF NOT EXISTS circles (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   time_zone TEXT NOT NULL,
   workspace TEXT NOT NULL CHECK(json_valid(workspace))
-) STRICT;
-
-CREATE TABLE IF NOT EXISTS circle_settings (
-  circle_id TEXT PRIMARY KEY REFERENCES circles(id) ON DELETE CASCADE,
-  content TEXT NOT NULL CHECK(json_valid(content))
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS members (
@@ -35,23 +20,6 @@ CREATE TABLE IF NOT EXISTS members (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS members_by_user ON members(user_id);
-
-CREATE TABLE IF NOT EXISTS member_profiles (
-  circle_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  content TEXT NOT NULL CHECK(json_valid(content)),
-  PRIMARY KEY (circle_id, user_id),
-  FOREIGN KEY (circle_id,user_id) REFERENCES members(circle_id,user_id) ON DELETE CASCADE
-) STRICT;
-
-CREATE TABLE IF NOT EXISTS circle_key_grants (
-  circle_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  epoch INTEGER NOT NULL,
-  wrapped_key TEXT NOT NULL,
-  PRIMARY KEY (circle_id, user_id, epoch),
-  FOREIGN KEY (circle_id, user_id) REFERENCES members(circle_id, user_id) ON DELETE CASCADE
-) STRICT;
 
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
@@ -77,11 +45,6 @@ CREATE TABLE IF NOT EXISTS publications (
   date TEXT NOT NULL,
   time TEXT NOT NULL,
   UNIQUE(circle_id, record_id)
-) STRICT;
-
-CREATE TABLE IF NOT EXISTS invite_key_packets (
-  invite_id TEXT PRIMARY KEY REFERENCES invites(id) ON DELETE CASCADE,
-  packet TEXT NOT NULL
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS publications_by_date ON publications(date, id) WHERE date<>'';

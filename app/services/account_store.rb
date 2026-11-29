@@ -27,29 +27,18 @@ class AccountStore
 
   def user_view(id)
     account = @db.get_first_row("SELECT id,handle,name FROM users WHERE id=?", [id])
-    account["publicKey"] = AccountEncryption.new(@db).for_account(id)
-    account["profile"] = ProfileStore.new(@db).account(id)
     circles = @db.execute(<<~SQL, [id])
       SELECT circles.id, circles.name, circles.time_zone AS "timeZone", members.role
       FROM members JOIN circles ON circles.id=members.circle_id WHERE members.user_id=?
       ORDER BY circles.name
     SQL
-    store = CircleStore.new(@db)
-    circles.each do |circle|
-      settings = store.encrypted_settings(circle["id"])
-      keys = CircleKeys.new(@db, circle["id"])
-      grants = keys.view(id)
-      circle["activityEpoch"] = keys.current
-      circle["encryptedSettings"] = settings
-      circle["activityKeys"] = grants.slice(circle["activityEpoch"].to_s, settings && settings.fetch("epoch").to_s)
-    end
     { account: account, circles: circles, needsSetup: false }
   end
 
-  def create(handle, hash)
+  def create(handle, name, hash)
     require!(!@db.get_first_value("SELECT 1 FROM users WHERE handle=?", [handle]), 409, "That username is already in use.")
     id = SecureRandom.uuid
-    @db.execute("INSERT INTO users (id,handle,name,password) VALUES (?,?,'Member',?)", [id, handle, hash])
+    @db.execute("INSERT INTO users (id,handle,name,password) VALUES (?,?,?,?)", [id, handle, name, hash])
     id
   end
 end

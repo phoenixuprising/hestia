@@ -58,9 +58,17 @@ module Database
     config = ActiveRecord::Base.connection_db_config
     FileUtils.mkdir_p(File.dirname(config.database)) if config.adapter == "sqlite3"
     write do |db|
+      tables = db.execute(db.adapter == "PostgreSQL" ?
+        "SELECT tablename AS name FROM pg_tables WHERE schemaname=current_schema()" :
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").pluck("name")
+      versions = tables.include?("hestia_schema_migrations") ? db.execute("SELECT version FROM hestia_schema_migrations").pluck("version") : []
+      encrypted = %w[account_encryption_keys account_profiles member_profiles circle_settings circle_key_grants invite_key_packets]
+      if (tables & encrypted).any? || (tables.any? && !versions.include?("001_plaintext"))
+        raise ArgumentError, "Incompatible database: this version requires a fresh plaintext database. Existing data was not converted or deleted; preserve it and configure a separate database."
+      end
       db.execute("CREATE TABLE IF NOT EXISTS hestia_schema_migrations (version TEXT PRIMARY KEY NOT NULL)")
       baseline = db.adapter == "PostgreSQL" ? "db/schema.postgresql.sql" : "db/schema.sql"
-      migrations = [["001_initial", Rails.root.join(baseline)]]
+      migrations = [["001_plaintext", Rails.root.join(baseline)]]
       Rails.root.glob("db/migrate/*.sql").sort.each do |path|
         migrations << [path.basename(".sql").to_s, path]
       end
