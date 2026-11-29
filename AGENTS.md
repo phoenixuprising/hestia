@@ -25,8 +25,8 @@ These are requirements for future development.
 
 ## Private data
 
-- Hestia’s goal is to encrypt private data end to end using the browser app as the trusted client. [Issue #1](https://github.com/phoenixuprising/hestia/issues/1)
-- Rails checks circle membership and stores new chat bodies, activity details, circle settings, and display names as ciphertext. Keep private keys and plaintext private content out of requests, logs, and server storage. Rails still keeps the operational data needed for authentication and signups, and reads pledge amounts to calculate totals.
+- Hestia currently uses username/password login and membership-based access. Rails and database backups can read chat bodies, activity details, circle settings, and display names. Keep private content and credentials out of logs and public responses; publish only explicitly submitted public-copy fields.
+- Passkey authentication and PRF-based encryption are deferred. This plaintext version requires fresh databases and rejects older encrypted schemas without converting or deleting them. Preserve existing databases and browser keys; a live reset or data migration requires separate operator approval.
 
 ## Security decisions
 

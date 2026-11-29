@@ -1,5 +1,5 @@
 import { cardGrid } from "../../web/views.mjs";
-import { encryptionKeyForm, userSettings } from "../../web/dialogs.mjs";
+import { profileForm, userSettings } from "../../web/dialogs.mjs";
 
 import { dialogStory } from "./dialog-story.js";
 
@@ -9,8 +9,8 @@ export const UserSettings = {
   render: dialogStory(userSettings("light"))
 };
 
-export const LockedEncryptionKey = {
-  render: dialogStory(encryptionKeyForm(false))
+export const Profile = {
+  render: dialogStory(profileForm({ name: "Rowan Fixture" }))
 };
 
 export const AidBoardEmpty = {

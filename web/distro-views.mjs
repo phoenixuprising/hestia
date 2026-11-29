@@ -174,7 +174,6 @@ export function renderDistros(state) {
   if (state.distroPublic?.error) return `<h1>Distro unavailable</h1><p role="alert">${esc(state.distroPublic.error)}</p>`;
   if (!state.distroPublic) {
     if (!state.circle?.plugins.find(plugin => plugin.id === "distros")?.enabled) return '<h1>Distros</h1><p>This utility is unavailable.</p>';
-    if (!state.messagesUnlocked) return '<h1>Distros</h1><p>Unlock encryption to view or edit distro details.</p><button class="btn btn-primary" data-action="encryption-key">Encryption key</button>';
     if (!state.route.slug) return directory(state);
   }
   const { entry, meal, publicCircle, canManage } = currentDistro(state);

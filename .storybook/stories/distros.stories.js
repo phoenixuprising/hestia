@@ -51,7 +51,7 @@ function fixture({ directory = false, calendar = false, guest = false, moved = f
     }
   };
   return {
-    account: guest ? null : organizer, messagesUnlocked: !guest,
+    account: guest ? null : organizer,
     route: { page: "distros", slug: directory ? "" : plan.slug, target: directory ? "" : calendar ? meal.date.slice(0, 7) : meal.id,
       calendar, circleId: "fixture-circle" },
     circle: {

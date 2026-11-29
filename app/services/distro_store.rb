@@ -7,11 +7,10 @@ class DistroStore
   TYPES = %w[food supplies].freeze
   ALLERGENS = ["Milk", "Eggs", "Fish", "Crustacean shellfish", "Tree nuts", "Peanuts", "Wheat", "Soy", "Sesame"].freeze
 
-  def initialize(workspace, member, role, keys: nil, member_exists: nil, public_access: false)
+  def initialize(workspace, member, role, member_exists: nil, public_access: false)
     @workspace = workspace
     @member = member
     @organizer = role == "organizer"
-    @keys = keys
     @member_exists = member_exists
     @public_access = public_access
   end
@@ -80,14 +79,10 @@ class DistroStore
       require!(distros.size < 100 && input["revision"] == 0, 409, "This distro could not be created.")
       entry = { "id" => id, "creator" => @member, "revision" => 0, "collaborators" => [], "needs" => [], "contributions" => [] }
     end
-    content = @keys.validate_content(input["content"], max_bytes: 22_000)
-    public_plan = input["public"]
-    if public_plan
-      require!(@organizer || entry["public"], 403, "Only a circle organizer can publish a distro.")
-      require!(@organizer || entry["public"] == public_plan, 403, "Only a circle organizer can change its public schedule.")
-      public_plan = validate_public_plan(public_plan, slots)
-    end
-    entry.merge!("content" => content, "slots" => slots, "public" => public_plan, "revision" => entry["revision"] + 1)
+    plan = validate_plan(input["plan"], slots)
+    public_plan = validate_plan(input["public"], slots) unless input["public"].nil?
+    require!(@organizer || entry["public"] == public_plan, 403, "Only a circle organizer can change its public schedule.")
+    entry.merge!("plan" => plan, "slots" => slots, "public" => public_plan, "revision" => entry["revision"] + 1)
     (@workspace["distros"] ||= []).push(entry) unless distros.include?(entry)
     { id: id }
   end
@@ -118,14 +113,13 @@ class DistroStore
     meal = input["meal"]
     slot = identifier(input["slot"], "schedule slot")
     require!(meal.is_a?(String) && MEETING.match(meal)&.[](1) == slot, 400, "Invalid meal ID.")
-    if @public_access
-      day = input["date"]
-      require!(date?(day) && public_meal?(entry.fetch("public"), meal, slot, day), 404, "Meal not found.")
-    end
+    day = input["date"]
+    plan = entry.fetch(@public_access ? "public" : "plan")
+    require!(date?(day) && scheduled_meal?(plan, meal, slot, day), 404, "Meal not found.")
     { "meal" => meal, "slot" => slot }
   end
 
-  def public_meal?(plan, meal, slot_id, day)
+  def scheduled_meal?(plan, meal, slot_id, day)
     move = plan["moves"][meal]
     return move["slot"] == slot_id && move["date"] == day if move
 
@@ -157,7 +151,7 @@ class DistroStore
     end
     id = identifier(input["entry"], "need ID")
     require!(entry["needs"].none? { |need| need["id"] == id }, 409, "This need already exists.")
-    details = item_content(entry, input, food_details: false)
+    details = item_content(entry, input, food_details: false, need: true)
     entry["needs"] << target.merge(details).merge("id" => id, "author" => @member,
       "type" => kind(input["type"]), "amount" => amount(input["amount"]))
     entry["revision"] += 1
@@ -181,7 +175,7 @@ class DistroStore
     item = list.find { |candidate| candidate["id"] == id }
     if item
       owner!(item, input["token"])
-      require!(!@public_access || !item["content"], 403, "Edit this contribution in the workspace.")
+      require!(!@public_access || !item["details"], 403, "Edit this contribution in the workspace.")
       require!(item.values_at("meal", "slot", "need") == [target["meal"], target["slot"], input["need"]],
         400, "This contribution belongs to its original meal and need.")
     else
@@ -192,8 +186,8 @@ class DistroStore
     need_id = input["need"]
     need = claim_need(entry, need_id, target, item) if need_id
     if need
-      unless item || !@public_access
-        dates = need.fetch("public")
+      unless item
+        dates = @public_access ? need.fetch("public") : need["details"] || need.fetch("public")
         day = input["date"]
         require!((!dates["starts"] || dates["starts"] <= day) && (!dates["ends"] || day <= dates["ends"]),
           404, "This need is unavailable.")
@@ -210,9 +204,9 @@ class DistroStore
       end
     end
     details = item_content(entry, input, food_details: type == "food")
-    if details["public"] && need && need["public"]
-      details["public"]["name"] = need["public"]["name"]
-      details["public"]["unit"] = need["public"]["unit"] unless need["public"]["unit"].empty?
+    if need
+      apply_need_details(details["details"], need["details"] || need["public"])
+      apply_need_details(details["public"], need["public"])
     end
     token = Security.token unless item || @member
     updated = target.merge(details).merge("id" => id, "type" => type, "need" => need_id, "quantity" => quantity,
@@ -241,41 +235,51 @@ class DistroStore
     item = entry["contributions"].find { |candidate| candidate["id"] == input["entry"] }
     require!(item, 404, "Contribution not found.")
     owner!(item, input["token"])
-    require!(!@public_access || !item["content"], 403, "Cancel this contribution in the workspace.")
+    require!(!@public_access || !item["details"], 403, "Cancel this contribution in the workspace.")
     entry["contributions"].delete(item)
     entry["revision"] += 1
     {}
   end
 
-  def item_content(entry, input, food_details:)
-    result = @public_access ? {} : { "content" => @keys.validate_content(input["content"], max_bytes: 8_000) }
-    if @public_access || input["public"]
+  def apply_need_details(details, need)
+    return unless details && need
+
+    details["name"] = need["name"]
+    details["unit"] = need["unit"] unless need["unit"].empty?
+  end
+
+  def item_content(entry, input, food_details:, need: false)
+    result = {}
+    unless @public_access
+      result["details"] = item_details(input["details"], food_details: food_details, need: need)
+    end
+    if @public_access || !input["public"].nil?
       require!(entry["public"], 403, "This distro has no public page.")
-      data = input["public"]
-      require!(data.is_a?(Hash), 400, "Enter contribution details.")
-      name = text(data["name"], 120, "Item", required: true)
-      unit = text(data["unit"], 40, "Unit")
-      payload = { "name" => name, "unit" => unit }
-      if food_details
-        allergens = data.fetch("allergens", [])
-        require!(allergens.is_a?(Array) && allergens.uniq == allergens && (allergens - ALLERGENS).empty?,
-          400, "Choose common allergens from the list.")
-        payload.merge!("allergens" => allergens, "ingredients" => text(data["ingredients"], 1200, "Ingredients"),
-          "other" => text(data["other"], 120, "Other allergen"))
-      else
-        end_date = data["ends"]
-        start_date = data["starts"]
-        require!((end_date.nil? || date?(end_date)) && (start_date.nil? || date?(start_date)) &&
-          (!end_date || !start_date || end_date >= start_date), 400, "Choose a valid date range.")
-        payload.merge!("ends" => end_date, "starts" => start_date)
-      end
-      result["public"] = payload
+      result["public"] = item_details(input["public"], food_details: food_details, need: need)
     end
     result
   end
 
-  def validate_public_plan(plan, slots)
-    require!(plan.is_a?(Hash), 400, "Invalid public schedule.")
+  def item_details(data, food_details:, need:)
+    require!(data.is_a?(Hash), 400, "Enter item details.")
+    payload = { "name" => text(data["name"], 120, "Item", required: true), "unit" => text(data["unit"], 40, "Unit") }
+    if food_details
+      allergens = data.fetch("allergens", [])
+      require!(allergens.is_a?(Array) && allergens.uniq == allergens && (allergens - ALLERGENS).empty?,
+        400, "Choose common allergens from the list.")
+      payload.merge!("allergens" => allergens, "ingredients" => text(data["ingredients"], 1200, "Ingredients"),
+        "other" => text(data["other"], 120, "Other allergen"))
+    elsif need
+      start_date, end_date = data.values_at("starts", "ends")
+      require!((start_date.nil? || date?(start_date)) && (end_date.nil? || date?(end_date)) &&
+        (!end_date || !start_date || end_date >= start_date), 400, "Choose a valid date range.")
+      payload.merge!("ends" => end_date, "starts" => start_date)
+    end
+    payload
+  end
+
+  def validate_plan(plan, slots)
+    require!(plan.is_a?(Hash), 400, "Invalid schedule.")
     title = text(plan["title"], 110, "Distro name", required: true)
     slug = text(plan["slug"], 100, "Distro link", required: true)
     require!(slug.match?(/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/), 400, "Invalid distro link.")
@@ -285,7 +289,7 @@ class DistroStore
     TZInfo::Timezone.get(zone)
     rows = plan["slots"]
     require!(rows.is_a?(Array) && rows.all? { |row| row.is_a?(Hash) } && rows.pluck("id") == slots,
-      400, "Invalid public schedule slots.")
+      400, "Invalid schedule slots.")
     overrides = plan.fetch("moves", {})
     require!(overrides.is_a?(Hash) && overrides.size <= 100, 400, "Too many individual changes.")
     {
@@ -316,16 +320,14 @@ class DistroStore
     needs = entry["needs"].filter_map do |need|
       next if @public_access && !need["public"]
 
-      visible = @public_access ? need.except("author", "content") : need.except("author")
-      visible.merge("mine" => !!(@member && need["author"] == @member))
+      project_item(need, %w[id type amount meal slot slots stopped])
     end
     contributions = entry["contributions"].filter_map do |item|
       next if @public_access && !item["public"]
 
-      visible = @public_access ? item.except("author", "token", "content") : item.except("author", "token")
-      visible.merge("mine" => !!(@member && item["author"] == @member))
+      project_item(item, %w[id type quantity meal slot need])
     end
-    fields = @public_access ? %w[id public revision] : %w[id slots content public revision creator collaborators]
+    fields = @public_access ? %w[id public revision] : %w[id slots plan public revision creator collaborators]
     result = entry.slice(*fields).merge("needs" => needs, "contributions" => contributions)
     if @public_access
       public_ids = needs.map { |need| need["id"] }
@@ -338,5 +340,11 @@ class DistroStore
         end
     end
     result
+  end
+
+  def project_item(item, fields)
+    visible = item.slice(*fields, "public")
+    visible["details"] = item["details"] || item["public"] unless @public_access
+    visible.merge("mine" => !!(@member && item["author"] == @member))
   end
 end

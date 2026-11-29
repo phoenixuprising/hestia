@@ -127,19 +127,17 @@ function collaboratorsForm(state, entry) {
     "Save collaborators", "Select members to add them. Clear a selection to remove it.", entry.id);
 }
 
-export function createDistroHandlers({ state, request, change, encrypt, render, navigate, showModal, closeModal, note, run }) {
+export function createDistroHandlers({ state, request, change, render, navigate, showModal, closeModal, note, run }) {
   const lookup = id => state.circle.distros?.find(entry => entry.id === id);
   async function savePlan(entry, plan, publish, id = entry?.id || crypto.randomUUID()) {
     const slots = plan.slots.map(slot => slot.id);
     if (!validDistroPlan(plan, slots)) throw new Error("Check the distro name, dates, times and locations.");
-    await change("distro.save", { id, revision: entry?.revision ?? 0, slots,
-      content: await encrypt(id, "plan", plan), public: publish ? plan : null });
+    await change("distro.save", { id, revision: entry?.revision ?? 0, slots, plan, public: publish ? plan : null });
   }
   const done = message => { closeModal(); render(); note(message); };
   const routeTo = href => navigate(href.slice(2));
   function sharedFields(context, item) {
-    return { id: context.entry.id, entry: item, meal: context.meal.id, slot: context.meal.slot,
-      ...(context.publicCircle ? { date: context.meal.date } : {}) };
+    return { id: context.entry.id, entry: item, meal: context.meal.id, slot: context.meal.slot, date: context.meal.date };
   }
   async function send(context, operation, fields, details, publish = false) {
     if (context.publicCircle) {
@@ -148,8 +146,7 @@ export function createDistroHandlers({ state, request, change, encrypt, render, 
       state.distroPublic.entry = result.distro;
       return result;
     }
-    const content = details ? await encrypt(context.entry.id, fields.entry, details) : undefined;
-    return change(operation, { ...fields, content, public: publish ? details : undefined });
+    return change(operation, { ...fields, details, public: publish ? details : undefined });
   }
   function openContribution(id, edit = false) {
     const context = currentDistro(state);

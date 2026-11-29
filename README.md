@@ -20,6 +20,8 @@ Open **Documentation** or **AI usage** at the bottom of the app, including befor
 
 ## Run with Docker Compose
 
+**Fresh database required:** this version removes browser-side content encryption and key management. It refuses older encrypted or unversioned databases without converting or deleting their data. Preserve existing databases, backups, and browser keys; configure a separate empty database/volume for this version. Never delete a live database or volume just to make startup succeed.
+
 Build and start the app from the project directory.
 
 ```sh
@@ -90,7 +92,7 @@ Open the app at `APP_ORIGIN`, which defaults to [http://localhost:8080](http://l
 
 Open **User settings** from the sign-in page, workspace navigation, or page footer to choose **Light**, **Dark**, or **System**. System is the default and follows live device/OS appearance changes. An explicit choice takes precedence and is applied before the app's initial render, including in the browser demo.
 
-Appearance is saved only in this browser's local storage for this instance, not in your account or circle. It also applies before sign-in and does not require unlocking your encryption key. On a shared browser, the choice is shared by people using that browser profile; it does not follow you to another device. Blocked storage defaults to System; a change still applies for the current page and a message explains that it cannot be saved. Invalid saved values are treated as System.
+Appearance is saved only in this browser's local storage for this instance, not in your account or circle. It also applies before sign-in. On a shared browser, the choice is shared by people using that browser profile; it does not follow you to another device. Blocked storage defaults to System; a change still applies for the current page and a message explains that it cannot be saved. Invalid saved values are treated as System.
 
 The script-free documentation pages follow the OS preference, not the app's saved override. App and documentation palettes use the standard CSS `light-dark()` function (Chrome/Edge 123+, Firefox 120+, Safari 17.5+); older browsers without this feature are not supported by the appearance controls.
 
@@ -136,9 +138,9 @@ The command creates one sample circle per username. Rerunning it preserves the c
 - Accounts use a username, password, and display name. The app requires no email, phone number, or third-party identity.
 - The server checks circle membership for every circle read or write. Organizers manage membership and enabled utilities. Members can edit or delete their own activities and messages.
 - Passwords are salted and hashed with scrypt. Sessions and invites use random tokens whose hashes are stored in the configured database. Cookies are HTTP-only, same-site, and secure at an HTTPS origin. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
-- Browsers encrypt new chat messages, activity details, display names, and circle settings before sending them. The server can see usernames, membership, signup bookkeeping, pledge amounts, and message metadata.
-- Use **Back up encryption key** in a conversation and store the file privately. On another device, sign in and use **Unlock encryption** with that file. The key grants access to your encrypted content.
-- Removing a member revokes future access, rotates the circle key, cancels outstanding invitations, and releases the member’s commitments. Their messages and activities stay in the circle. Organizers can remove other activities, but item-sharing listings remain lender-managed. Fundraising displays aggregate pledges to the circle and each member’s own amount.
+- Messages, activity details, display names, and circle settings are stored without end-to-end encryption. The server operator and anyone with a database backup can read them. Use HTTPS for data in transit and protect/encrypt backups separately.
+- Signing in on another browser gives normal access without generating, exporting, transferring, or importing encryption keys. Passkey authentication and PRF-based encryption are deferred; no account recovery/reset feature is added.
+- Removing a member revokes future app access, cancels outstanding invitations, and releases the member’s commitments. Their messages and activities stay in the circle. Organizers can remove other activities, but item-sharing listings remain lender-managed. Fundraising displays aggregate pledges to the circle and each member’s own amount.
 - The app makes no analytics or tracking requests. Recipe URLs are optional outbound links and load only when clicked. Fundraising tracks pledges, and members arrange payment separately.
 
 This starter targets small circles on a single host. It has a group conversation per chat utility. Keep a copy of account credentials in a password manager. Email-based account recovery is unavailable.
@@ -163,7 +165,7 @@ Approval, due dates, reminders, and reservations are not part of this first vers
 
 The built-in **Item sharing** utility implements actual checkout and returns. For a separate example of a custom capacity-limited signup manifest, copy [plugins/tool-library.example.json](plugins/tool-library.example.json) to `plugins/tool-library.json`. Restart the server, then enable **Tool library** from **Utility directory**. The same manifest can be copied to other installations.
 
-The manifest defines the fields and action shown in the utility. The browser validates fields before encrypting private content. Rails authorizes writes and enforces signup rules. Plugins are declarative JSON and run through the host’s existing workflows.
+The manifest defines the fields and action shown in the utility. Rails validates declared fields, authorizes writes, and enforces signup rules; the browser renders private content only in the member workspace. Plugins are declarative JSON and run through the host’s existing workflows.
 
 | Workflow | Fields required by the host | Behavior |
 | --- | --- | --- |

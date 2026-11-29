@@ -104,17 +104,6 @@ export function publicationForm(record, publication) {
     </form>`, "Anyone can read the information in this form. Private activity details stay in the circle.");
 }
 
-export function encryptionKeyForm(unlocked) {
-  return frame("Encryption key", unlocked ?
-    `<p>Keep a backup of this key so you can read encrypted messages and activities on another device. Store it privately. Anyone with a copy and access to your encrypted data can read it.</p>
-      <div class="dialog-actions"><button class="btn btn-outline" data-action="close">Close</button>
-      <button class="btn btn-primary" data-action="download-encryption-key">Download key</button></div>` :
-    `<form data-form="import-encryption-key" class="form-stack">
-      <label class="field"><span>Encryption key file</span><input name="key" type="file" accept=".json,application/json" required></label>
-      ${finish("Unlock encryption")}
-    </form>`, unlocked ? "" : "Use the key you downloaded on another device.");
-}
-
 export function circleForm(circle) {
   const initialZone = circle?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   return frame(circle ? "Edit circle details" : "Create a circle",

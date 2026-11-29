@@ -7,8 +7,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { testDatabase } from "./support/database.mjs";
 import { testFetch, testServer } from "./support/server.mjs";
-import { createMessageIdentity, encryptAccountProfile } from "../web/message-encryption.mjs";
-import { acceptInvitation, encryptActivity, encryptCircleSettings, encryptMemberProfile, makeInvitation, newActivityKey, wrapActivityKey } from "../web/activity-encryption.mjs";
 
 test("two Puma processes preserve capacity and sessions across concurrent writes and graceful restarts", { timeout: 60000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "hestia-two-process-"));
@@ -47,34 +45,20 @@ test("two Puma processes preserve capacity and sessions across concurrent writes
     assert.equal(response.status, status, JSON.stringify(data));
     return { ...data, cookie: response.headers.get("set-cookie")?.split(";")[0] };
   }
-  const ownerIdentity = await createMessageIdentity();
-  const key = await newActivityKey();
-  const circleId = crypto.randomUUID();
   const password = "synthetic lifecycle password";
   const setup = await api(0, "setup", { body: {
-    code: setupCode, handle: "lifecycleowner", password, publicKey: ownerIdentity.publicKey,
-    profile: await encryptAccountProfile("lifecycleowner", "Synthetic Owner", ownerIdentity.publicKey),
-    circle: { id: circleId, key: await wrapActivityKey(circleId, 1, key, ownerIdentity.publicKey),
-      settings: await encryptCircleSettings(circleId, 1, { name: "Synthetic lifecycle circle", timeZone: "UTC" }, key),
-      memberProfile: await encryptMemberProfile(circleId, 1, ownerIdentity.publicKey, "Synthetic Owner", key) }
+    code: setupCode, handle: "lifecycleowner", name: "Synthetic Owner", password,
+    circleName: "Synthetic lifecycle circle", timeZone: "UTC"
   } });
   const owner = setup.cookie;
-  const base = "circles/" + circleId;
-  const { secret, ...invitation } = await makeInvitation(circleId, { 1: key });
-  const invite = await api(0, base + "/invite", { cookie: owner, body: { role: "member", ...invitation } });
-  const packet = await api(1, "invite-keys", { body: { code: invite.code } });
-  const memberIdentity = await createMessageIdentity();
+  const base = "circles/" + setup.selectedCircle;
+  const invite = await api(0, base + "/invite", { cookie: owner, body: { role: "member" } });
   const member = await api(1, "register", { body: {
-    code: invite.code, handle: "lifecyclemember", password, publicKey: memberIdentity.publicKey,
-    activityKeys: await acceptInvitation(packet, secret, memberIdentity.publicKey),
-    profile: await encryptAccountProfile("lifecyclemember", "Synthetic Member", memberIdentity.publicKey),
-    memberProfile: await encryptMemberProfile(circleId, 1, memberIdentity.publicKey, "Synthetic Member", key)
+    code: invite.code, handle: "lifecyclemember", name: "Synthetic Member", password
   } });
-  const circle = await api(0, base, { cookie: owner });
-  const plugin = circle.plugins.find(item => item.id === "events");
-  const event = await api(0, base + "/save-activity", { cookie: owner, body: await encryptActivity(circle, plugin, {
-    title: "Synthetic capacity race", data: { date: "2027-12-01", capacity: "1" }
-  }, key) });
+  const event = await api(0, base + "/save-activity", { cookie: owner, body: {
+    plugin: "events", title: "Synthetic capacity race", data: { date: "2027-12-01", capacity: "1" }
+  } });
   const action = active => ({ operation: "commitment.set", id: event.id, active });
   for (let cycle = 0; cycle < 3; cycle++) {
     const claims = await Promise.all([owner, member.cookie].map(async (cookie, index) => {

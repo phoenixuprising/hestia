@@ -1,0 +1,70 @@
+name: Advisory PR AI review
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Public pull request number
+        required: true
+        type: string
+      paid_smoke:
+        description: Explicitly authorize this one paid smoke run
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisory-pr-ai-review-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.base.ref == 'main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Verify review input without a provider
+        run: node .github/pr-review/run.mjs --verify
+
+  review:
+    needs: verify
+    permissions:
+      contents: read
+      pull-requests: write
+    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'main' && vars.HESTIA_PR_AI_REVIEW_ENABLED != 'false' || github.event_name == 'workflow_dispatch' && inputs.paid_smoke == true)
+    runs-on: ubuntu-24.04
+    environment: hestia-pr-ai-review
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Review the verified public revision
+        run: node .github/pr-review/run.mjs --review
+        env:
+          ENABLE_PR_AI_REVIEW: 'true'
+          REVIEW_REPORT_PATH: ${{ runner.temp }}/hestia-pr-review.json
+          OPENAI_API_KEY: ${{ secrets.HESTIA_CODEX_KEY }}
+      - name: Publish advisory review
+        run: node .github/pr-review/run.mjs --publish
+        env:
+          ENABLE_PR_AI_REVIEW: 'true'
+          REVIEW_REPORT_PATH: ${{ runner.temp }}/hestia-pr-review.json
+          GH_REVIEW_TOKEN: ${{ github.token }}
