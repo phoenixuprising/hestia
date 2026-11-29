@@ -7,6 +7,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { testDatabase } from "./support/database.mjs";
 import { testServer } from "./support/server.mjs";
+import { createDistroHandlers } from "../web/distro-actions.mjs";
+import { renderDistros } from "../web/distro-views.mjs";
 
 test("distro separates private details from public copies and protects guest edit capability", { timeout: 60_000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "hestia-distro-smoke-"));
@@ -45,7 +47,7 @@ test("distro separates private details from public copies and protects guest edi
   const date = offset => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
   const plan = {title: "Private meal fixture", slug: "fixture-meal", key: 123456, zone: "UTC",
     slots: [{id: slot, rule: "once", date: date(7), time: "15:00", place: "Synthetic picnic shelter"}], moves: {}};
-  const publicPlan = {...plan, title: "Published meal fixture", slots: [{...plan.slots[0], place: "Public park"}]};
+  const publicPlan = {...plan, title: "Published meal fixture", slug: "published-meal", slots: [{...plan.slots[0], place: "Public park"}]};
   const payload = {operation: "distro.save", id, slots: [slot], revision: 0, plan};
   await change(payload, 404);
   await change({operation: "plugin.set", plugin: "distros", enabled: true});
@@ -74,8 +76,43 @@ test("distro separates private details from public copies and protects guest edi
   assert.equal(publishedFood.public.name, "Published bread");
   assert.equal(publishedFood.public.ingredients, "");
   assert.equal(publishedFood.details, undefined);
+  assert.equal(publishedFood.editInWorkspace, undefined);
+  const {data: publicOwnerView} = await api(publicRoute, {cookie});
+  assert.equal(publicOwnerView.contributions.find(item => item.id === food.entry).editInWorkspace, true);
+  const state = {account: owner.account, circles: owner.circles, circle: {id: "another-circle"},
+    distroPublic: {entry: publicOwnerView}, route: {circleId, target: target.meal}};
+  assert.match(renderDistros(state), /Edit Published bread in workspace/);
+  assert.doesNotMatch(renderDistros({...state, circles: []}), /data-action="distro-edit-item"/);
+  let modal;
+  const handlers = createDistroHandlers({state, run: task => task(),
+    async selectCircle(selected, reset) {
+      assert.equal(selected, circleId);
+      assert.equal(reset, false);
+      state.circle = (await api(circleRoute, {cookie})).data;
+    },
+    navigate(route) {
+      assert.equal(route, "distros/" + plan.slug + "/" + target.meal);
+      state.distroPublic = null;
+      state.route = {slug: plan.slug, target: target.meal};
+    },
+    showModal(markup) { modal = markup; }
+  });
+  await handlers.action["distro-edit-item"]({dataset: {id: food.entry}});
+  assert.match(modal, /Private recipe/);
+  assert.match(modal, /Cancel signup/);
   await api(publicRoute, {body: {operation: "distro.cancel", entry: food.entry}, cookie, status: 403});
   await change({operation: "distro.cancel", id, entry: food.entry});
+
+  const publicFood = {...food, entry: crypto.randomUUID()};
+  const {data: publicReceipt} = await api(publicRoute, {body: publicFood, cookie});
+  const publicItem = publicReceipt.distro.contributions.find(item => item.id === publicFood.entry);
+  assert.equal(publicItem.mine, true);
+  assert.equal(publicItem.editInWorkspace, undefined);
+  assert.match(renderDistros({...state, distroPublic: {entry: publicReceipt.distro}, route: {circleId, target: target.meal}}),
+    /aria-label="Edit Published bread"/);
+  await api(publicRoute, {body: {...publicFood, public: {name: "Updated bread"}}, cookie});
+  await api(publicRoute, {body: {operation: "distro.cancel", entry: publicFood.entry}, cookie});
+
   const needId = crypto.randomUUID();
   const need = {operation: "distro.need", entry: needId, type: "supplies", amount: 2, ...target,
     public: {name: "Fixture plates", unit: "packs"}};

@@ -288,7 +288,7 @@ function inviteCode(value) {
   }
 }
 
-const distroHandlers = createDistroHandlers({ state, request, change, render, navigate, showModal, closeModal, note, run });
+const distroHandlers = createDistroHandlers({ state, request, change, render, navigate, selectCircle, showModal, closeModal, note, run });
 const actions = {
   ...distroHandlers.action,
   menu: toggleMenu,

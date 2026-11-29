@@ -1,5 +1,5 @@
-import { allergens, dateLabel, localClock, moveMeal, needsAt, preserveBookedMeals, stillNeeded, validDistroPlan } from "./common/distros.mjs";
-import { currentDistro, distroAction, distroLink, distroTime, fullDistroDate, slotLabel } from "./distro-views.mjs";
+import { allergens, dateLabel, localClock, moveMeal, needsAt, occurrence, preserveBookedMeals, stillNeeded, validDistroPlan } from "./common/distros.mjs";
+import { canEditContribution, currentDistro, distroAction, distroLink, distroTime, fullDistroDate, slotLabel } from "./distro-views.mjs";
 import { frame } from "./dialogs.mjs";
 import { esc } from "./views.mjs";
 import { textValue } from "./common/domain.mjs";
@@ -127,7 +127,7 @@ function collaboratorsForm(state, entry) {
     "Save collaborators", "Select members to add them. Clear a selection to remove it.", entry.id);
 }
 
-export function createDistroHandlers({ state, request, change, render, navigate, showModal, closeModal, note, run }) {
+export function createDistroHandlers({ state, request, change, render, navigate, selectCircle, showModal, closeModal, note, run }) {
   const lookup = id => state.circle.distros?.find(entry => entry.id === id);
   async function savePlan(entry, plan, publish, id = entry?.id || crypto.randomUUID()) {
     const slots = plan.slots.map(slot => slot.id);
@@ -153,7 +153,7 @@ export function createDistroHandlers({ state, request, change, render, navigate,
     if (!context.meal) return;
     const { entry, meal, publicCircle } = context;
     const item = edit ? entry.contributions.find(row => row.id === id) : null;
-    if (edit && (!item?.details || !(item.mine || state.route.guestEdit?.id === item.id))) return;
+    if (edit && (!item?.details || !canEditContribution(item, state.route.guestEdit))) return;
     const need = (item?.need || !edit && id) ? needsAt(entry, meal).find(row => row.id === (item?.need || id)) : null;
     if (!edit && id && (!need || stillNeeded(entry, meal, need) === 0)) return;
     showModal(contributionForm(entry, meal, need, item, Boolean(publicCircle), !state.account));
@@ -203,11 +203,24 @@ export function createDistroHandlers({ state, request, change, render, navigate,
     },
     "distro-bring"() { openContribution(); },
     "distro-claim"(button) { openContribution(button.dataset.id); },
-    "distro-edit-item"(button) { openContribution(button.dataset.id, true); },
+    "distro-edit-item"(button) {
+      const { entry, publicCircle, meal } = currentDistro(state);
+      const item = entry?.contributions.find(row => row.id === button.dataset.id);
+      if (!item?.editInWorkspace) return openContribution(button.dataset.id, true);
+      if (!meal || !state.circles?.some(circle => circle.id === publicCircle)) return;
+      return run(async () => {
+        await selectCircle(publicCircle, false);
+        const workspace = lookup(entry.id);
+        const original = workspace?.contributions.find(row => row.id === item.id && row.mine);
+        if (!original || !occurrence(workspace.plan, original.meal)) throw new Error("This signup is no longer available.");
+        routeTo(distroLink(workspace, { target: original.meal }));
+        openContribution(item.id, true);
+      }, button);
+    },
     "distro-cancel-item"(button) {
       const { entry } = currentDistro(state);
       const item = entry?.contributions.find(row => row.id === button.dataset.id);
-      if (!(item?.mine || item && state.route.guestEdit?.id === item.id)) return;
+      if (!canEditContribution(item, state.route.guestEdit)) return;
       showModal(dialogForm("Cancel " + item.details.name + "?", "cancel-item", "", "Cancel signup",
         "The contribution will be removed from the meal.", item.id));
     },

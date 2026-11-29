@@ -67,7 +67,11 @@ function needed(entry, meal, canManage, account, available) {
   return `<section class="distro-needs panel"><h2>What’s needed</h2><ul class="distro-list">${rows}</ul></section>`;
 }
 
-function contributions(entry, meal, guestEdit) {
+export function canEditContribution(item, guestEdit) {
+  return item && !item.editInWorkspace && (item.mine || guestEdit?.id === item.id);
+}
+
+function contributions(entry, meal, guestEdit, hasWorkspaceAccess) {
   const items = entry.contributions.filter(row => row.meal === meal.id && row.details);
   return `<section class="distro-contributions"><h2>What people are bringing</h2>
     ${["food", "supplies"].map(type => {
@@ -78,11 +82,14 @@ function contributions(entry, meal, guestEdit) {
           const amount = [item.quantity, unit].filter(Boolean).join(" ");
           const hasDetails = ingredients || allergens?.length || other;
           const flags = [...(allergens ?? []), other].filter(Boolean);
+          const edit = item.editInWorkspace && hasWorkspaceAccess ?
+            distroAction("edit-item", "Edit in workspace", item.id, "Edit " + name + " in workspace", "btn-link") :
+            canEditContribution(item, guestEdit) ? distroAction("edit-item", "Edit", item.id, "Edit " + name, "btn-link") : "";
           return `<li class="distro-row"><div><strong>${esc(name)}</strong>${amount || item.need ? `<small>${esc([amount, item.need ? "Fills a need" : ""].filter(Boolean).join(" · "))}</small>` : ""}
             ${hasDetails ? `<details><summary>Ingredients &amp; allergens</summary>
               ${ingredients ? `<p class="preserve">Ingredients: ${esc(ingredients)}</p>` : ""}
               ${flags.length ? `<p>Allergens: ${esc(flags.join(", "))}</p>` : ""}</details>` : ""}</div>
-            ${item.mine || guestEdit?.id === item.id ? distroAction("edit-item", "Edit", item.id, "Edit " + name, "btn-link") : ""}
+            ${edit}
           </li>`;
         }).join("") || '<li class="quiet distro-row">Nothing signed up yet.</li>'}</ul>`;
     }).join("")}</section>`;
@@ -146,6 +153,7 @@ function mealDetails(state, entry, meal, publicCircle, canManage) {
   const calendarUrl = distroLink(entry, { publicCircle, calendar: true, target: meal.date.slice(0, 7) });
   const clock = localClock(entry.plan.zone);
   const available = meal.date + meal.time >= clock.date + clock.time;
+  const hasWorkspaceAccess = state.circles?.some(circle => circle.id === publicCircle);
   return `<article class="distro-detail">
     <div class="distro-hero panel">${tile(meal.date)}
       <div class="distro-hero-info"><div class="distro-title"><h1>${esc(entry.plan.title)}</h1>${canManage ? editButton(entry) : ""}</div>
@@ -162,7 +170,7 @@ function mealDetails(state, entry, meal, publicCircle, canManage) {
       ${canManage ? distroAction("move", "Move") + distroAction("collaborators", "Collaborators") : ""}
       ${canManage && entry.public ? `<a class="btn btn-link" href="${esc(distroLink(entry, { publicCircle: state.circle.id }))}">Public link</a>` : ""}
     </div>
-    ${needed(entry, meal, canManage, state.account, available)}${contributions(entry, meal, state.route.guestEdit)}
+    ${needed(entry, meal, canManage, state.account, available)}${contributions(entry, meal, state.route.guestEdit, hasWorkspaceAccess)}
     ${upcoming.length ? `<section class="distro-upcoming"><h2>Upcoming meals</h2><ul>${upcoming.map(item => `<li>
       <a class="text-link" href="${esc(distroLink(entry, { publicCircle, target: item.id }))}">${esc(fullDistroDate(item.date))}</a>
       <small>${esc(distroTime(item.time))} · ${esc(item.place)}</small></li>`).join("")}</ul></section>` : ""}

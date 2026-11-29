@@ -325,7 +325,9 @@ class DistroStore
     contributions = entry["contributions"].filter_map do |item|
       next if @public_access && !item["public"]
 
-      project_item(item, %w[id type quantity meal slot need])
+      visible = project_item(item, %w[id type quantity meal slot need])
+      visible["editInWorkspace"] = true if @public_access && visible["mine"] && item["details"]
+      visible
     end
     fields = @public_access ? %w[id public revision] : %w[id slots plan public revision creator collaborators]
     result = entry.slice(*fields).merge("needs" => needs, "contributions" => contributions)
