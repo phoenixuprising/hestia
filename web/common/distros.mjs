@@ -122,11 +122,11 @@ export function preserveBookedMeals(entry, plan, slots) {
     if (!before) continue;
     const previousSlot = plan.slots.find(slot => slot.id === before.slot);
     const nextSlot = slots.find(slot => slot.id === before.slot);
+    if (nextSlot && JSON.stringify(previousSlot) === JSON.stringify(nextSlot)) continue;
     if (!nextSlot || before.date + before.time < clock.date + clock.time) {
       next.moves[id] = { slot: before.slot, date: before.date, time: before.time, place: before.place, previous: before.previous };
       continue;
     }
-    if (JSON.stringify(previousSlot) === JSON.stringify(nextSlot)) continue;
     const generated = occurrence({ ...next, moves: {} }, id);
     if (!generated || generated.date + generated.time < clock.date + clock.time) {
       next.moves[id] = { slot: before.slot, date: before.date, time: before.time, place: before.place, previous: before.previous };

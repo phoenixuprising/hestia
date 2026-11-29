@@ -41,6 +41,11 @@ test("schedule edits preserve the historical booked meal", () => {
     [slot("new", "weekly", "2020-04-07", "17:00", "New Hall")]);
   assert.equal(occurrence(updated, booked.id).date, "2020-04-06");
   assert.equal(occurrence(updated, booked.id).place, "Old Hall");
+  const edited = preserveBookedMeals({ contributions: [{ meal: booked.id }], needs: [] }, schedule,
+    [slot("old", "weekly", "2020-04-06", "17:00", "New Hall")]);
+  assert.equal(occurrence(edited, booked.id).place, "Old Hall");
+  const renamed = preserveBookedMeals({ contributions: [{ meal: booked.id }], needs: [] }, schedule, schedule.slots);
+  assert.deepEqual(renamed.moves, {});
 });
 
 test("recurring need scope and remaining quantities are occurrence-local", () => {
