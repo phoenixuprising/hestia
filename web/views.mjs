@@ -2,6 +2,7 @@ import { demo } from "./config.mjs";
 import { addDays, safeLink, todayIn } from "./common/display.mjs";
 import { actionLabel } from "./common/plugins.mjs";
 import { icon } from "./icons.mjs";
+import { renderDistros } from "./distro-views.mjs";
 
 const escapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = value => String(value ?? "").replace(/[&<>"']/g, character => escapes[character]);
@@ -11,7 +12,7 @@ export const recordOf = (state, id) => state.circle.records.find(record => recor
 export const circleToday = state => todayIn(state.circle.timeZone);
 const nameOf = (state, id) => state.circle.members.find(member => member.id === id)?.name ?? "Former member";
 const activityUrl = id => "#/activity/" + encodeURIComponent(id);
-const appUrl = id => "#/utility/" + encodeURIComponent(id);
+const appUrl = id => id === "distros" ? "#/distros" : "#/utility/" + encodeURIComponent(id);
 const dateOf = day => new Date(day + "T12:00:00Z");
 const dateFormat = (date, options) => new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(dateOf(date));
 const shortDate = date => dateFormat(date, { month: "short", day: "numeric" });
@@ -48,7 +49,7 @@ function navLink(href, title, glyph, active) {
 function sidebar(state) {
   const { circle, account, route, circles } = state;
   const currentActivity = route.page === "activity" ? recordOf(state, route.id) : null;
-  const utilityId = currentActivity?.plugin ?? (route.page === "utility" ? route.id : "");
+  const utilityId = currentActivity?.plugin ?? (route.page === "distros" ? "distros" : route.page === "utility" ? route.id : "");
   return `<aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
     ${brand()}
     <details class="circle-picker">
@@ -70,7 +71,7 @@ function sidebar(state) {
       ${navLink("#/calendar", "Calendar", "calendar", route.page === "calendar")}
       ${demo ? "" : navLink("#/public", "Public board", "board", false)}
       <p class="nav-label util-label">Utilities</p>
-      ${circle.plugins.filter(plugin => plugin.enabled).map(plugin => navLink(appUrl(plugin.id), plugin.name, plugin.icon, utilityId === plugin.id)).join("")}
+      ${circle.plugins.filter(plugin => plugin.enabled && (!demo || plugin.id !== "distros")).map(plugin => navLink(appUrl(plugin.id), plugin.name, plugin.icon, utilityId === plugin.id)).join("")}
       ${navLink("#/directory", "Utility directory", "grid", route.page === "directory")}
     </nav>
     <div class="sidebar-footer">
@@ -89,7 +90,7 @@ function sidebar(state) {
 
 const pageNames = {
   overview: "Overview", board: "Aid board", calendar: "Calendar", directory: "Utility directory",
-  members: "Circle settings", privacy: "Privacy", activity: "Activity"
+  members: "Circle settings", privacy: "Privacy", activity: "Activity", distros: "Distros"
 };
 
 function topbar(state) {
@@ -103,7 +104,7 @@ function topbar(state) {
     <div class="top-actions">
       ${demo ? '<a class="demo-tag" href="#/privacy">Demo workspace</a>' : ""}
       ${circle.role === "organizer" ? `<button class="btn btn-outline invite-button" data-action="invite" aria-label="Invite">${icon("userPlus", 17)}<span>Invite</span></button>` : ""}
-      <button class="btn btn-primary" data-action="new" aria-label="New activity">${icon("plus", 19)}<span class="new-label">New activity</span></button>
+      ${route.page === "distros" ? "" : `<button class="btn btn-primary" data-action="new" aria-label="New activity">${icon("plus", 19)}<span class="new-label">New activity</span></button>`}
     </div>
   </header>`;
 }
@@ -267,7 +268,7 @@ function filters(state, board = false) {
       <label class="search-field">${icon("search", 17)}<span class="sr-only">Search activities</span><input data-filter="query" type="search" value="${esc(state.query)}" placeholder="Search activities"></label>
       ${board ? `<label class="select-wrap"><span class="sr-only">Filter by utility</span><select data-filter="plugin">
         <option value="all">All utilities</option>
-        ${state.circle.plugins.filter(plugin => plugin.enabled && plugin.workflow !== "chat").map(plugin => `<option value="${esc(plugin.id)}" ${state.filter === plugin.id ? "selected" : ""}>${esc(plugin.name)}</option>`).join("")}
+        ${state.circle.plugins.filter(plugin => plugin.enabled && !["chat", "distro"].includes(plugin.workflow)).map(plugin => `<option value="${esc(plugin.id)}" ${state.filter === plugin.id ? "selected" : ""}>${esc(plugin.name)}</option>`).join("")}
       </select>${icon("chevron", 16)}</label>` : ""}
     </div>
   </div>`;
@@ -454,7 +455,7 @@ function chat(state, plugin) {
 function directory(state) {
   const organizer = state.circle.role === "organizer";
   return pageHeading("Utility directory", "Choose the tools your circle uses on its board and calendar.") +
-    `<div class="card-grid directory-grid">${state.circle.plugins.map(plugin => `<article class="panel utility-card">
+    `<div class="card-grid directory-grid">${state.circle.plugins.filter(plugin => !demo || plugin.id !== "distros").map(plugin => `<article class="panel utility-card">
       ${categoryIcon(plugin, 24)}<h2>${esc(plugin.name)}</h2><p>${esc(plugin.about)}</p>
       <div class="utility-footer">
         ${plugin.enabled ? `<a class="text-link" href="${appUrl(plugin.id)}">Open utility</a>` : '<span class="quiet">Disabled</span>'}
@@ -498,7 +499,7 @@ function privacy() {
     </div>`;
 }
 
-const pages = { overview, board, calendar, utility, activity: detail, directory, members, privacy };
+const pages = { overview, board, calendar, utility, activity: detail, directory, members, privacy, distros: renderDistros };
 
 export function renderWorkspace(state) {
   const view = Object.hasOwn(pages, state.route.page) ? pages[state.route.page] : overview;

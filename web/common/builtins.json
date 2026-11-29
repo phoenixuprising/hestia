@@ -253,5 +253,16 @@
     "about": "Talk with the members of your circle in a shared group conversation.",
     "workflow": "chat",
     "fields": []
+  },
+  {
+    "id": "distros",
+    "name": "Distros",
+    "singular": "Distro",
+    "icon": "meal",
+    "tone": "sage",
+    "about": "Coordinate community meals, food contributions, and supplies.",
+    "workflow": "distro",
+    "defaultEnabled": false,
+    "fields": []
   }
 ]

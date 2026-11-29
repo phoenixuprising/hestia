@@ -1,6 +1,6 @@
 module PluginCatalog
   TYPES = %w[text textarea date time number money url choice].freeze
-  WORKFLOWS = %w[list signup slots pledge chat lending].freeze
+  WORKFLOWS = %w[list signup slots pledge chat lending distro].freeze
   TONES = %w[peach mint gold sage lavender blue].freeze
   ICONS = %w[meal calendar pot notebook heart car message box hand leaf].freeze
   RESERVED = { "date" => "date", "endDate" => "date", "time" => "time",
@@ -41,7 +41,7 @@ module PluginCatalog
       raise ArgumentError, "This workflow requires an action label."
     end
     fields = plugin["fields"]
-    unless fields.is_a?(Array) && fields.size <= 12 && (workflow != "chat" || fields.empty?)
+    unless fields.is_a?(Array) && fields.size <= 12 && (!%w[chat distro].include?(workflow) || fields.empty?)
       raise ArgumentError, "Invalid custom fields."
     end
     fields.each { |field| validate_field!(field) }

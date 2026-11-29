@@ -1,7 +1,9 @@
 import { request } from "./request.mjs";
 import { demo } from "./config.mjs";
-import { cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs";
+import { brand, cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs";
 import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, profileForm, publicationForm, userSettings } from "./dialogs.mjs";
+import { createDistroHandlers, filterDistroAllergens, updateDistroInputs } from "./distro-actions.mjs";
+import { renderDistros } from "./distro-views.mjs";
 
 const app = document.querySelector("#app");
 const modal = document.querySelector("#modal");
@@ -9,7 +11,7 @@ const toast = document.querySelector("#toast");
 const state = {
   account: null, circles: [], circle: null, needsSetup: false, authMode: "", inviteCode: "",
   route: { page: "overview", id: "" }, mode: "open", filter: "all", query: "",
-  month: "", day: "", publicPage: null
+  month: "", day: "", publicPage: null, distroPublic: null
 };
 let working = false;
 let toastTimeout;
@@ -50,22 +52,37 @@ function pathFor(action = "") {
 }
 
 function handleRoute() {
-  const [page = "", id = ""] = location.hash.slice(2).split("/");
+  const [fragment, query] = location.hash.slice(2).split("?");
+  const parts = fragment.split("/");
+  const [page = "", id = ""] = parts;
   const oldPage = state.route.page;
   const oldId = state.route.id;
   if (location.hash === "#main") return;
+  const publicDistro = !demo && ["public-distro", "public-distro-calendar"].includes(page);
+  const privateDistro = !demo && (["distros", "distro-calendar"].includes(page) || page === "utility" && id === "distros");
+  state.distroPublic = publicDistro ? { loading: true } : null;
   const publicRoute = !demo && ["public", "public-calendar", "public-listing"].includes(page);
   state.publicPage = publicRoute ? { page, id, listings: [], next: null, loading: false, error: "" } : null;
   const valid = ["overview", "board", "calendar", "utility", "activity", "directory", "members", "privacy"].includes(page);
-  state.route = { page: valid ? page : "overview", id };
+  if (publicDistro) {
+    const [editId, token] = (new URLSearchParams(query).get("edit") || "").split(".");
+    state.route = { page, id, circleId: id, entryId: parts[2], slug: parts[3], target: parts[4] ?? "",
+      calendar: page === "public-distro-calendar",
+      guestEdit: /^[a-f0-9-]{36}$/.test(editId) && /^[A-Za-z0-9_-]{43}$/.test(token) ? { id: editId, token } : null };
+  } else {
+    state.route = privateDistro ? { page: "distros", id, slug: page === "utility" ? "" : id,
+      target: parts[2] ?? "", calendar: page === "distro-calendar" } : { page: valid ? page : "overview", id };
+  }
   if (oldPage !== state.route.page || oldId !== id) {
     state.query = "";
     window.scrollTo(0, 0);
   }
   closeMenu();
   closeModal();
-  if (publicRoute) loadPublicPage();
+  if (publicDistro) loadPublicDistro();
+  else if (publicRoute) loadPublicPage();
   else render();
+  if (publicDistro || privateDistro) document.querySelector("#main")?.focus();
 }
 
 function navigate(path) {
@@ -78,9 +95,27 @@ function navigate(path) {
 }
 
 function render() {
-  app.innerHTML = state.publicPage ? renderPublic(state.publicPage, Boolean(state.account)) :
+  app.innerHTML = state.distroPublic ? `<div class="distro-public-shell">${brand()}<main id="main" tabindex="-1">${renderDistros(state)}</main></div>` : state.publicPage ? renderPublic(state.publicPage, Boolean(state.account)) :
     state.circle ? renderWorkspace(state) : renderAccount(state);
   scrollChat();
+}
+
+async function loadPublicDistro() {
+  const page = state.distroPublic;
+  try {
+    const { circleId, entryId } = state.route;
+    if (!entryId) throw new Error("Distro not found.");
+    render();
+    page.entry = await request("/api/public-distros/" + encodeURIComponent(circleId) + "/" + encodeURIComponent(entryId));
+  } catch (error) {
+    page.error = error.message;
+  } finally {
+    page.loading = false;
+    if (state.distroPublic === page) {
+      render();
+      document.querySelector("#main")?.focus();
+    }
+  }
 }
 
 async function loadPublicPage() {
@@ -239,7 +274,9 @@ function inviteCode(value) {
   }
 }
 
+const distroHandlers = createDistroHandlers({ state, request, change, render, navigate, selectCircle, showModal, closeModal, note, run });
 const actions = {
+  ...distroHandlers.action,
   menu: toggleMenu,
   close: closeModal,
   "user-settings": () => showModal(userSettings(window.hestiaAppearance.preference)),
@@ -402,6 +439,7 @@ const actions = {
 };
 
 const forms = {
+  ...distroHandlers.forms,
   async auth(form, values) {
     const mode = form.dataset.mode;
     const data = { handle: values.handle, password: values.password };
@@ -512,6 +550,7 @@ document.addEventListener("submit", event => {
 });
 
 document.addEventListener("input", event => {
+  filterDistroAllergens(event.target);
   if (event.target.dataset.filter === "query") {
     state.query = event.target.value;
     results();
@@ -519,6 +558,7 @@ document.addEventListener("input", event => {
 });
 
 document.addEventListener("change", event => {
+  updateDistroInputs(event.target);
   if (event.target.dataset.setting === "appearance") {
     const saved = window.hestiaAppearance.set(event.target.value);
     document.querySelector("#appearance-status").textContent = saved ? "Appearance saved on this browser." :
@@ -530,7 +570,28 @@ document.addEventListener("change", event => {
   }
 });
 
+document.addEventListener("focusin", event => filterDistroAllergens(event.target));
+document.addEventListener("focusout", event => {
+  const picker = event.target.closest("[data-allergens]");
+  if (picker && !picker.contains(event.relatedTarget)) filterDistroAllergens(picker.querySelector('[name="allergen-filter"]'), false);
+});
 document.addEventListener("keydown", event => {
+  const picker = event.target.closest("[data-allergens]");
+  if (picker) {
+    const search = picker.querySelector('[name="allergen-filter"]');
+    if (event.key === "Escape" && search.getAttribute("aria-expanded") === "true") {
+      event.preventDefault();
+      search.focus();
+      filterDistroAllergens(search, false);
+      return;
+    }
+    if (event.target === search && ["Enter", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      filterDistroAllergens(search);
+      picker.querySelector('[data-allergen-option]:not([hidden]) input')?.focus();
+      return;
+    }
+  }
   if (event.key === "Escape") closeMenu();
 });
 modal.addEventListener("click", event => {
@@ -539,7 +600,7 @@ modal.addEventListener("click", event => {
 window.addEventListener("hashchange", handleRoute);
 
 async function refreshCircle() {
-  if (working || state.publicPage || !state.circle || document.hidden || modal.open) return;
+  if (working || state.publicPage || state.distroPublic || !state.circle || document.hidden || modal.open) return;
   const before = state.circle;
   const refreshAvailability = before.availabilityDate < circleToday(state);
   const refreshMessages = !demo && state.route.page === "utility" && pluginOf(state, state.route.id)?.workflow === "chat";

@@ -3,7 +3,7 @@ import builtins from "./builtins.json" with { type: "json" };
 export { builtins };
 
 const fieldTypes = ["text", "textarea", "date", "time", "number", "money", "url", "choice"];
-const workflows = ["list", "signup", "slots", "pledge", "chat", "lending"];
+const workflows = ["list", "signup", "slots", "pledge", "chat", "lending", "distro"];
 const tones = ["peach", "mint", "gold", "sage", "lavender", "blue"];
 const icons = ["meal", "calendar", "pot", "notebook", "heart", "car", "message", "box", "hand", "leaf"];
 const reserved = { date: "date", endDate: "date", time: "time", capacity: "number", goal: "money", place: "text" };
@@ -24,7 +24,7 @@ export function validatePlugin(plugin) {
       (typeof plugin.action !== "string" || !plugin.action.trim() || plugin.action.length > 40)) {
     throw new Error("This workflow requires an action label.");
   }
-  if (!Array.isArray(plugin.fields) || plugin.fields.length > 12 || (plugin.workflow === "chat" && plugin.fields.length)) {
+  if (!Array.isArray(plugin.fields) || plugin.fields.length > 12 || (["chat", "distro"].includes(plugin.workflow) && plugin.fields.length)) {
     throw new Error("Invalid custom fields.");
   }
   const ids = new Set();
