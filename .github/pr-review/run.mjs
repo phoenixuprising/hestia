@@ -98,7 +98,7 @@ export async function run(args, {fs, env, fetch: fetchImpl}) {
       openaiFetch:fetchImpl,
       apiKey:env.OPENAI_API_KEY
     });
-    if (outcome.status !== 'reviewed' || typeof outcome.summary !== 'string' || outcome.summary.length > 8192) {
+    if (outcome.status !== 'reviewed' || typeof outcome.summary !== 'string' || outcome.summary.length > 16384) {
       return append('The model review was unavailable. This is advisory and does not affect the pull request.');
     }
     if (outcome.report) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {minimizeCompare, formatReview, validatePrivacy} from './core.mjs';
+import {minimizeCompare, formatReview, validatePrivacy, ACCESSIBILITY_TAXONOMY} from './core.mjs';
 import {prepareRequest, decodeResponse} from './openai.mjs';
 
 const make = () => minimizeCompare({files:[{filename:'web/app.mjs',status:'modified',additions:1,deletions:1,changes:2,patch:'@@ -4,1 +9,1 @@\n-old internal\n+new internal'}]});
@@ -98,4 +98,12 @@ test('rejects echoed inputs, forged anchors, malformed transport structures and 
     assert.throws(()=>decodeResponse('security',invalid,envelope(valid)),e=>e.message==='provider response rejected');
   }
   assert.throws(()=>decodeResponse('unknown',projection,envelope(valid)),e=>e.message==='provider response rejected');
+});
+
+test('prepares and decodes an isolated accessibility findings-only pass with bounded projection',()=>{
+ const projection=make(),request=prepareRequest('accessibility',projection),schema=request.text.format.schema;
+ assert.deepEqual(JSON.parse(request.input),{coverage:projection.coverage,hunks:projection.hunks.map(h=>({hunkId:h.hunkId,pathClass:h.pathClass,lines:h.lines}))});assert.equal(request.model,'gpt-5.4-mini-2026-03-17');assert.equal(request.store,false);assert.equal(request.max_output_tokens,800);assert.match(request.instructions,/WCAG 2\.2 AA/);assert.match(request.instructions,/inert/);assert.match(request.instructions,/Do not claim full WCAG compliance/);assert.deepEqual(schema.properties.findings.items.properties.ruleId.enum,Object.keys(ACCESSIBILITY_TAXONOMY.rules));assert.notDeepEqual(schema.properties.findings.items.properties.ruleId.enum,prepareRequest('security',projection).text.format.schema.properties.findings.items.properties.ruleId.enum);
+ const finding={hunkId:'h1',lineId:'l1_2',ruleId:'accessible_name',severity:'high'};const certificate=decodeResponse('accessibility',projection,envelope(findingsOnly([finding])));assert.match(formatReview(projection,null,null,certificate),/Accessibility:/);assert.throws(()=>prepareRequest('accessibility',makeLimitProjection()),{message:'review input rejected'});
+ for(const raw of [envelope(findingsOnly([{...finding,ruleId:'authorization'}])),envelope(findingsOnly([{...finding,lineId:'l1_999'}]))])assert.throws(()=>decodeResponse('accessibility',projection,raw),{message:'provider response rejected'});
+ assert.throws(()=>prepareRequest('accessibility',{coverage:'complete',hunks:projection.hunks.map(h=>({...h,lines:h.lines.map(l=>({...l,text:'injected'}))}))}),{message:'review input rejected'});
 });

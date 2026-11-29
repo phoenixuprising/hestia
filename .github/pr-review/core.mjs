@@ -5,6 +5,7 @@ const extensions = /\.(?:rb|rake|yml|yaml|json|js|mjs|ts|tsx|jsx|css|scss|html|e
 // Inputs are plain JSON only; heuristic screening can miss sensitive data and must not be treated as a security guarantee.
 export const SECURITY_TAXONOMY = Object.freeze({version:1,rules:Object.freeze({authorization:Object.freeze({severity:'high',risk:'Unauthorized access to a resource.',mitigation:'Check access to each resource on every request.'}),origin_transactions:Object.freeze({severity:'high',risk:'Cross-origin requests or partial updates may bypass intended protections.',mitigation:'Validate request origin and keep related state changes transactional.'}),browser_keys:Object.freeze({severity:'high',risk:'Key material may be exposed or become difficult to rotate.',mitigation:'Keep key custody in the browser and support safe key rotation.'}),recovery_legacy_scope:Object.freeze({severity:'high',risk:'Recovery or legacy flows may grant broader access than intended.',mitigation:'Constrain recovery and legacy flows to the intended authorization scope.'})})});
 export const PRIVACY_TAXONOMY = Object.freeze({version:1,rules:Object.freeze({explicit_public_copy:Object.freeze({severity:'high',risk:'Public copies may expose fields the user did not intend to share.',mitigation:'Make public copies explicit and limited to fields the user chose to share.'}),private_field_exposure:Object.freeze({severity:'high',risk:'Private fields may appear in public views or unauthorized responses.',mitigation:'Keep private fields out of public views and unauthorized responses.'}),metadata_logs:Object.freeze({severity:'medium',risk:'Operational records may retain private metadata unnecessarily.',mitigation:'Minimize private metadata in logs and operational records.'}),retention_recovery_scope:Object.freeze({severity:'medium',risk:'Recovery data may persist beyond its necessary scope or lifecycle.',mitigation:'Limit recovery data and retention to the necessary scope and lifecycle.'})})});
+export const ACCESSIBILITY_TAXONOMY = Object.freeze({version:1,rules:Object.freeze({keyboard_focus:Object.freeze({severity:'high',risk:'Changed interactions may be unreachable or difficult to operate by keyboard.',mitigation:'Provide keyboard operation and a visible, logical focus indicator for interactive controls.'}),accessible_name:Object.freeze({severity:'high',risk:'Changed controls may lack a programmatic name that identifies their purpose.',mitigation:'Give each interactive control a programmatic name that describes its purpose.'}),semantics_state:Object.freeze({severity:'medium',risk:'Changed controls may expose incorrect or missing role, state, or relationship semantics.',mitigation:'Use native semantics where possible and expose accurate roles, states, and relationships.'}),form_errors:Object.freeze({severity:'medium',risk:'Changed form validation may leave errors unidentified or disconnected from their fields.',mitigation:'Identify errors in text and associate each error with its relevant field.'}),status_announcements:Object.freeze({severity:'medium',risk:'Changed dynamic status updates may not be conveyed to assistive technology.',mitigation:'Expose meaningful dynamic status updates through an appropriate live region.'}),visual_accessibility:Object.freeze({severity:'medium',risk:'Changed visual styling may rely on color alone, use explicit insufficient contrast values, or impair scaling or motion access.',mitigation:'Do not rely on color alone; verify explicit contrast values and preserve text scaling and reduced-motion access.'})})});
 const unsafe = /(?:\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|SYNTHETIC_SECRET_SENTINEL|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:password|passwd|api[_-]?key|secret|token)\s*[:=]\s*\S+|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|\b\d{3}-\d{2}-\d{4}\b|\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{20,})\b|\b(?:dob|date_of_birth|social_security|ssn|phone|email|address|customer_id|user_id)\s*[:=])/i;
 const safe = s => typeof s === 'string' && !unsafe.test(s) && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
 const fail = () => { throw new Error('review input rejected'); };
@@ -88,6 +89,7 @@ function validatePass(pass,minimized,taxonomy){
 }
 export function validateSecurity(pass,minimized){return validatePass(pass,minimized,SECURITY_TAXONOMY);}
 export function validatePrivacy(pass,minimized){return validatePass(pass,minimized,PRIVACY_TAXONOMY);}
+export function validateAccessibility(pass,minimized){return validatePass(pass,minimized,ACCESSIBILITY_TAXONOMY);}
 function formatPass(name,handle,minimized,taxonomy){
  const p=projection(minimized);
  if(handle===null)return `${name}: Unavailable; no findings assessment.`;
@@ -103,22 +105,22 @@ export function serializePass(handle,minimized,taxonomy){
 }
 export function revalidatePass(dto,minimized,taxonomy){
  if(dto===null)return null;
- const validate=taxonomy===SECURITY_TAXONOMY?validateSecurity:taxonomy===PRIVACY_TAXONOMY?validatePrivacy:null;
+ const validate=taxonomy===SECURITY_TAXONOMY?validateSecurity:taxonomy===PRIVACY_TAXONOMY?validatePrivacy:taxonomy===ACCESSIBILITY_TAXONOMY?validateAccessibility:null;
  if(!validate)fail(); return validate(dto,minimized);
 }
-export function formatInlineComments(minimized,security,privacy,limit=16){
- projection(minimized);if(!Number.isSafeInteger(limit)||limit<0||limit>16)fail();
+export function formatInlineComments(minimized,security,privacy,accessibility=null,limit=24){
+ projection(minimized);if(!Number.isSafeInteger(limit)||limit<0||limit>24)fail();
  const grouped=new Map();
- for(const [handle,taxonomy] of [[security,SECURITY_TAXONOMY],[privacy,PRIVACY_TAXONOMY]]){
+ for(const [handle,taxonomy,label] of [[security,SECURITY_TAXONOMY,'Security'],[privacy,PRIVACY_TAXONOMY,'Privacy'],[accessibility,ACCESSIBILITY_TAXONOMY,'Accessibility']]){
   if(handle===null)continue;const cert=certificates.get(handle);if(!cert||cert.minimized!==minimized||cert.taxonomy!==taxonomy)fail();
   const locations=locationsByHandle.get(minimized);
   for(const f of cert.findings){const loc=locations.get(`${f.hunkId}:${f.lineId}`),side=f.kind==='+'?'RIGHT':'LEFT',line=side==='RIGHT'?loc.newLine:loc.oldLine,key=`${loc.filename}:${side}:${line}`;
-   if(!grouped.has(key))grouped.set(key,{path:loc.filename,line,side,rules:[]});grouped.get(key).rules.push(`${taxonomy===SECURITY_TAXONOMY?'Security':'Privacy'}: ${f.severity} — ${taxonomy.rules[f.ruleId].risk} Mitigation: ${taxonomy.rules[f.ruleId].mitigation}`);
+   if(!grouped.has(key))grouped.set(key,{path:loc.filename,line,side,rules:[]});grouped.get(key).rules.push(`${label}: ${f.severity} — ${taxonomy.rules[f.ruleId].risk} Mitigation: ${taxonomy.rules[f.ruleId].mitigation}`);
   }
  }
  return [...grouped.values()].slice(0,limit).map(({path,line,side,rules})=>({path,line,side,body:rules.join('\n')}));
 }
-export function formatReview(minimized,security,privacy){
+export function formatReview(minimized,security,privacy,accessibility=null){
  const p=projection(minimized);const state=p.coverage==='complete'&&p.hunks.length?'complete':p.hunks.length?'partial':'incomplete';
- return `Coverage: ${state}.\n\n${formatPass('Security',security,minimized,SECURITY_TAXONOMY)}\n\n${formatPass('Privacy',privacy,minimized,PRIVACY_TAXONOMY)}`;
+ return `Coverage: ${state}.\n\n${formatPass('Security',security,minimized,SECURITY_TAXONOMY)}\n\n${formatPass('Privacy',privacy,minimized,PRIVACY_TAXONOMY)}\n\n${formatPass('Accessibility',accessibility,minimized,ACCESSIBILITY_TAXONOMY)}`;
 }
