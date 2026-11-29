@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 const origin = process.env.BASIC_LOGIN_ORIGIN;
 const url = new URL(origin);
@@ -72,17 +73,32 @@ try {
     await call("Network.enable");
     await call("Log.enable");
     await call("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(crypto,'subtle',{get(){throw new Error('Basic login unexpectedly used browser content cryptography')}})" });
-    const evaluate = async expression => {
-      const result = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
-      return result.result.value;
+    const evaluate = async (fn, ...values) => {
+      const { result: global } = await call("Runtime.evaluate", { expression: "globalThis" });
+      try {
+        const result = await call("Runtime.callFunctionOn", { objectId: global.objectId, functionDeclaration: fn.toString(),
+          arguments: values.map(value => ({ value })), returnByValue: true, awaitPromise: true });
+        if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+        return result.result.value;
+      } finally { await call("Runtime.releaseObject", { objectId: global.objectId }); }
     };
-    const wait = condition => evaluate(`new Promise((resolve,reject)=>{const end=Date.now()+10000;const check=()=>{if(${condition})resolve(true);else if(Date.now()>end)reject(new Error('Browser condition timed out: '+${JSON.stringify(condition)}));else setTimeout(check,25)};check()})`);
+    const wait = async (predicate, ...values) => {
+      const end = Date.now() + 10000;
+      while (Date.now() < end) {
+        if (await evaluate(predicate, ...values)) return;
+        await delay(25);
+      }
+      throw new Error("Browser condition timed out: " + predicate.toString());
+    };
     const navigate = async route => { await call("Page.navigate", { url: origin + route }); };
-    const click = async selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    const click = selector => evaluate(selector => document.querySelector(selector).click(), selector);
     const form = async (selector, values) => {
-      await wait(`document.querySelector(${JSON.stringify(selector)})`);
-      await evaluate(`{const form=document.querySelector(${JSON.stringify(selector)});for(const [key,value] of Object.entries(${JSON.stringify(values)}))form.elements.namedItem(key).value=value;form.requestSubmit()}`);
+      await wait(selector => !!document.querySelector(selector), selector);
+      await evaluate((selector, values) => {
+        const form = document.querySelector(selector);
+        for (const [key, value] of Object.entries(values)) form.elements.namedItem(key).value = value;
+        form.requestSubmit();
+      }, selector, values);
     };
     const screenshot = async name => {
       const result = await call("Page.captureScreenshot", { format: "png" });
@@ -92,68 +108,68 @@ try {
   }
   const owner = await browser();
   await owner.navigate("/");
-  await owner.wait("document.querySelector('form[data-mode=setup]')");
-  await owner.evaluate("localStorage.setItem('hestia-encryption-key-v1:synthetic-account','preserve-old-storage')");
+  await owner.wait(() => !!document.querySelector('form[data-mode=setup]'));
+  await owner.evaluate(() => localStorage.setItem('hestia-encryption-key-v1:synthetic-account', 'preserve-old-storage'));
   await owner.form("form[data-form=auth]", { code: setupCode, handle: "browserowner", name: "Browser Owner", password,
     circleName: "Synthetic browser circle", timeZone: "UTC" });
-  await owner.wait("document.querySelector('.sidebar') && document.body.textContent.includes('Synthetic browser circle')");
+  await owner.wait(() => !!document.querySelector('.sidebar') && document.body.textContent.includes('Synthetic browser circle'));
   await owner.navigate("/#/utility/events");
-  await owner.wait("document.querySelector('.sidebar')");
+  await owner.wait(() => !!document.querySelector('.sidebar'));
   await owner.click('[data-action="new"]');
   await owner.form('form[data-form="activity"]', { title: "Browser activity fixture", description: "<script>window.privateContentExecuted=true</script>", "f-date": "2027-12-01", "f-capacity": "3" });
-  await owner.wait("!document.querySelector('#modal').open && document.querySelector('h1')?.textContent==='Browser activity fixture'");
-  const activityRoute = await owner.evaluate("location.hash");
-  assert.equal(await owner.evaluate("window.privateContentExecuted===undefined && !document.querySelector('#app script')"), true);
+  await owner.wait(() => !document.querySelector('#modal').open && document.querySelector('h1')?.textContent === 'Browser activity fixture');
+  const activityRoute = await owner.evaluate(() => location.hash);
+  assert.equal(await owner.evaluate(() => window.privateContentExecuted === undefined && !document.querySelector('#app script')), true);
   await owner.screenshot("owner-activity");
   await owner.navigate("/#/utility/messages");
-  await owner.wait("document.querySelector('form[data-form=message]')");
+  await owner.wait(() => !!document.querySelector('form[data-form=message]'));
   const body = "Browser chat fixture <img src=x onerror=window.privateContentExecuted=true>";
   await owner.form("form[data-form=message]", { body });
-  await owner.wait(`document.querySelector('#chat-log')?.textContent.includes(${JSON.stringify(body)})`);
-  assert.equal(await owner.evaluate("window.privateContentExecuted===undefined && !document.querySelector('#chat-log img')"), true);
+  await owner.wait(body => document.querySelector('#chat-log')?.textContent.includes(body), body);
+  assert.equal(await owner.evaluate(() => window.privateContentExecuted === undefined && !document.querySelector('#chat-log img')), true);
   await owner.click('[data-action="edit-profile"]');
   await owner.form("form[data-form=profile]", { name: "Browser Owner Updated" });
-  await owner.wait("!document.querySelector('#modal').open && document.querySelector('#chat-log')?.textContent.includes('Browser Owner Updated')");
+  await owner.wait(() => !document.querySelector('#modal').open && document.querySelector('#chat-log')?.textContent.includes('Browser Owner Updated'));
   await owner.click('[data-action="invite"]');
   await owner.form("form[data-form=invite]", { role: "member" });
-  await owner.wait("document.querySelector('#invite-link')");
-  const invitation = await owner.evaluate("document.querySelector('#invite-link').value");
+  await owner.wait(() => !!document.querySelector('#invite-link'));
+  const invitation = await owner.evaluate(() => document.querySelector('#invite-link').value);
   assert.match(new URL(invitation).hash, /^#invite=[A-Za-z0-9_-]{43}$/);
   await owner.click('[data-action="close"]');
   const member = await browser();
   await member.navigate("/" + new URL(invitation).hash);
-  await member.wait("document.querySelector('form[data-mode=register]')");
+  await member.wait(() => !!document.querySelector('form[data-mode=register]'));
   await member.form("form[data-form=auth]", { handle: "browsermember", name: "Browser Member", password });
-  await member.wait("document.querySelector('.sidebar')");
+  await member.wait(() => !!document.querySelector('.sidebar'));
   await member.navigate("/#/utility/messages");
-  await member.wait(`document.querySelector('#chat-log')?.textContent.includes(${JSON.stringify(body)})`);
+  await member.wait(body => document.querySelector('#chat-log')?.textContent.includes(body), body);
   await member.form("form[data-form=message]", { body: "Member reply fixture" });
-  await member.wait("document.querySelector('#chat-log')?.textContent.includes('Member reply fixture')");
+  await member.wait(() => document.querySelector('#chat-log')?.textContent.includes('Member reply fixture'));
   const fresh = await browser();
   await fresh.navigate("/");
-  await fresh.wait("document.querySelector('form[data-mode=login]')");
-  assert.equal(await fresh.evaluate("localStorage.length"), 0);
+  await fresh.wait(() => !!document.querySelector('form[data-mode=login]'));
+  assert.equal(await fresh.evaluate(() => localStorage.length), 0);
   await fresh.form("form[data-form=auth]", { handle: "browserowner", password: "wrong fixture password" });
-  await fresh.wait("document.querySelector('.form-error') && !document.querySelector('.form-error').hidden");
+  await fresh.wait(() => !!document.querySelector('.form-error') && !document.querySelector('.form-error').hidden);
   await fresh.form("form[data-form=auth]", { handle: "browserowner", password });
-  await fresh.wait("document.querySelector('.sidebar')");
+  await fresh.wait(() => !!document.querySelector('.sidebar'));
   await fresh.navigate("/" + activityRoute);
-  await fresh.wait("document.querySelector('h1')?.textContent==='Browser activity fixture'");
+  await fresh.wait(() => document.querySelector('h1')?.textContent === 'Browser activity fixture');
   await fresh.click('[data-action="edit"]');
   await fresh.form("form[data-form=activity]", { title: "Edited from fresh browser" });
-  await fresh.wait("!document.querySelector('#modal').open && document.querySelector('h1')?.textContent==='Edited from fresh browser'");
+  await fresh.wait(() => !document.querySelector('#modal').open && document.querySelector('h1')?.textContent === 'Edited from fresh browser');
   await fresh.navigate("/#/utility/messages");
-  await fresh.wait("document.querySelector('#chat-log')?.textContent.includes('Member reply fixture')");
-  assert.doesNotMatch(await fresh.evaluate("document.querySelector('#app').textContent"), /Unlock encryption|Unlock chat|Encryption key|Back up encryption key/);
+  await fresh.wait(() => document.querySelector('#chat-log')?.textContent.includes('Member reply fixture'));
+  assert.doesNotMatch(await fresh.evaluate(() => document.querySelector('#app').textContent), /Unlock encryption|Unlock chat|Encryption key|Back up encryption key/);
   await fresh.screenshot("fresh-browser-chat");
   await fresh.navigate("/#/members");
-  await fresh.wait("document.querySelector('[data-action=remove-member]')");
+  await fresh.wait(() => !!document.querySelector('[data-action=remove-member]'));
   await fresh.click('[data-action="remove-member"]');
   await fresh.form("form[data-form=remove]", {});
-  await fresh.wait("!document.querySelector('#modal').open && !document.querySelector('[data-action=remove-member]')");
+  await fresh.wait(() => !document.querySelector('#modal').open && !document.querySelector('[data-action=remove-member]'));
   await member.navigate("/");
-  await member.wait("document.querySelector('h1')?.textContent==='Find your circle'");
-  assert.equal(await owner.evaluate("localStorage.getItem('hestia-encryption-key-v1:synthetic-account')"), "preserve-old-storage");
+  await member.wait(() => document.querySelector('h1')?.textContent === 'Find your circle');
+  assert.equal(await owner.evaluate(() => localStorage.getItem('hestia-encryption-key-v1:synthetic-account')), "preserve-old-storage");
   assert.equal(requests.some(route => /account-encryption-key|invite-keys|activity-key/.test(route)), false);
   assert.deepEqual(errors, [], "Browser exceptions, CSP errors, or unexpected network errors");
   await writeFile(path.join(output, "results.json"), JSON.stringify({ checks: ["setup", "activity create/edit", "plaintext escaping", "chat", "profile", "single-token invitation", "member registration", "fresh-profile wrong/correct login", "history without keys", "member removal", "legacy browser key preserved", "no WebCrypto or crypto API calls"], errors }, null, 2));

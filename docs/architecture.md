@@ -18,7 +18,7 @@ Appearance is a browser/device-local preference, separate from account profiles 
 
 ## Private content and public publishing
 
-Accounts use ordinary username/password login. A fresh browser can read the member workspace after signing in without a key file or a second unlock step. Passkeys and PRF-based encryption are deferred. Rails validates plaintext message bodies, plugin fields, profiles, and circle settings, and checks authorization for every request. The server operator and database backups can read all stored private content; HTTPS protects transport, not data from the operator. [Security decisions](security-decisions.md)
+Accounts use ordinary username/password login. A fresh browser can read the member workspace after signing in without a key file or a second unlock step. Passkeys and PRF-based encryption are deferred. Rails validates plaintext message bodies, plugin fields, profiles, and circle settings, and checks authorization for every request. Activity-write endpoints have a bounded 256 KiB JSON allowance to accommodate twelve 3,000-character fields plus a 4,000-character description even with JSON escaping; other writes retain the 32 KiB limit. The server operator and database backups can read all stored private content; HTTPS protects transport, not data from the operator. [Security decisions](security-decisions.md)
 
 Invitation links contain one single-use server token in `#invite=<code>`, with only its hash stored in the database. Registration requires a valid invitation except for first-run setup. Removing a member revokes app access, cancels outstanding invitations, and releases commitments in the same transaction. Current members can read the circle's conversation history. Previously downloaded content cannot be revoked.
 

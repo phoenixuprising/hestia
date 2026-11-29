@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,6 +20,10 @@ const timeZone = "America/Denver";
 test("circle access, commitments, installed plugins, and persisted messages", { timeout: 40000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "common-ground-test-"));
   await copyFile(new URL("../plugins/tool-library.example.json", import.meta.url), path.join(dir, "tool-library.json"));
+  const largePlugin = { id: "large-form", name: "Large form fixture", singular: "Form", about: "Synthetic size regression",
+    workflow: "list", tone: "mint", icon: "notebook",
+    fields: Array.from({ length: 12 }, (_, index) => ({ id: "notes" + index, label: "Notes " + index, type: "textarea" })) };
+  await writeFile(path.join(dir, "large-form.json"), JSON.stringify(largePlugin));
   const reservation = createServer().listen(0, "127.0.0.1");
   await once(reservation, "listening");
   const { port } = reservation.address();
@@ -271,6 +275,24 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   await api(base + "/publish/" + tools.id, { cookie: owner, body: { title: "Tools to borrow" } });
   await change({ operation: "record.remove", id: tools.id });
   assert.deepEqual((await api("public-listings")).listings, []);
+
+  await change({ operation: "plugin.set", plugin: largePlugin.id, enabled: true });
+  const largeInput = { plugin: largePlugin.id, title: "Large form fixture",
+    data: Object.fromEntries(largePlugin.fields.map(field => [field.id, "x".repeat(3000)])) };
+  assert.ok(Buffer.byteLength(JSON.stringify(largeInput)) > 32_768);
+  const large = await api(base + "/save-activity", { cookie: owner, body: largeInput });
+  assert.deepEqual(large.circle.records.find(record => record.id === large.id).data, largeInput.data);
+  for (const character of ["界", "\u0001"]) {
+    const input = { ...largeInput, operation: "record.save", id: large.id, description: character.repeat(4000),
+      data: Object.fromEntries(largePlugin.fields.map(field => [field.id, character.repeat(3000)])) };
+    const saved = await change(input);
+    assert.deepEqual(saved.circle.records.find(record => record.id === large.id).data, input.data);
+  }
+  for (const route of ["/save-activity", "/change"]) {
+    await api(base + route, { cookie: owner, body: { ...largeInput, description: "x".repeat(262_144) }, status: 413 });
+  }
+  await api("profile", { cookie: owner, body: { name: "x".repeat(32_768) }, status: 413 });
+  await change({ operation: "record.remove", id: large.id });
 
   const clear = "A private message for the circle.";
   await change({ operation: "message.send", id: crypto.randomUUID(), plugin: "messages", body: clear }, member, 400);

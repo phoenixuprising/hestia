@@ -2,6 +2,7 @@ require "digest"
 
 class RequestBoundary
   MAX_JSON_BYTES = 32_768
+  MAX_ACTIVITY_JSON_BYTES = 262_144
   HEADERS = {
     "x-content-type-options" => "nosniff",
     "x-robots-tag" => "noindex, nofollow",
@@ -94,7 +95,8 @@ class RequestBoundary
   def read_input(env)
     Validation.require!(env["HTTP_ORIGIN"] == Security.origin, 403, "Requests must come from this app's origin.")
     Validation.require!(/\Aapplication\/json(?:\s*;|\z)/i.match?(env["CONTENT_TYPE"].to_s), 415, "Expected a JSON request.")
-    max_bytes = MAX_JSON_BYTES
+    activity_request = env.fetch("PATH_INFO").match?(%r{\A/api/circles/[^/]+/(change|save-activity)\z})
+    max_bytes = activity_request ? MAX_ACTIVITY_JSON_BYTES : MAX_JSON_BYTES
     Validation.require!(env["CONTENT_LENGTH"].to_i <= max_bytes, 413, "This request is too large.")
     stream = env.fetch("rack.input")
     body = stream.read(max_bytes + 1).to_s
