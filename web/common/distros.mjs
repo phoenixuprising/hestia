@@ -119,10 +119,10 @@ export function preserveBookedMeals(entry, plan, slots) {
   const clock = localClock(plan.zone);
   for (const id of ids) {
     const before = occurrence(plan, id);
-    if (!before || before.date + before.time < clock.date + clock.time) continue;
+    if (!before) continue;
     const previousSlot = plan.slots.find(slot => slot.id === before.slot);
     const nextSlot = slots.find(slot => slot.id === before.slot);
-    if (!nextSlot) {
+    if (!nextSlot || before.date + before.time < clock.date + clock.time) {
       next.moves[id] = { slot: before.slot, date: before.date, time: before.time, place: before.place, previous: before.previous };
       continue;
     }

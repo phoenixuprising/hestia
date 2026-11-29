@@ -1,4 +1,4 @@
-import { allergens, dateLabel, localClock, moveMeal, needsAt, preserveBookedMeals, stillNeeded } from "./common/distros.mjs";
+import { allergens, dateLabel, localClock, moveMeal, needsAt, preserveBookedMeals, stillNeeded, validDistroPlan } from "./common/distros.mjs";
 import { currentDistro, distroAction, distroLink, distroTime, fullDistroDate, slotLabel } from "./distro-views.mjs";
 import { frame } from "./dialogs.mjs";
 import { esc } from "./views.mjs";
@@ -130,7 +130,9 @@ function collaboratorsForm(state, entry) {
 export function createDistroHandlers({ state, request, change, encrypt, render, navigate, showModal, closeModal, note, run }) {
   const lookup = id => state.circle.distros?.find(entry => entry.id === id);
   async function savePlan(entry, plan, publish, id = entry?.id || crypto.randomUUID()) {
-    await change("distro.save", { id, revision: entry?.revision ?? 0, slots: plan.slots.map(slot => slot.id),
+    const slots = plan.slots.map(slot => slot.id);
+    if (!validDistroPlan(plan, slots)) throw new Error("Check the distro name, dates, times and locations.");
+    await change("distro.save", { id, revision: entry?.revision ?? 0, slots,
       content: await encrypt(id, "plan", plan), public: publish ? plan : null });
   }
   const done = message => { closeModal(); render(); note(message); };
@@ -183,7 +185,7 @@ export function createDistroHandlers({ state, request, change, encrypt, render, 
     "distro-move"() {
       const { entry, meal, canManage } = currentDistro(state);
       if (!canManage || !meal) return;
-      showModal(dialogForm("Move this meal", "move", field("New date", "date", meal.date, 'required type="date" autofocus') +
+      showModal(dialogForm("Move this meal", "move", field("New date", "date", meal.date, 'required type="date" min="2000-01-01" max="2199-12-31" autofocus') +
         field("New time", "time", meal.time, 'required type="time"') + field("Location", "place", meal.place, 'required maxlength="140"'),
         "Move meal", "Existing signups stay attached. The change will be shown on this meal’s page.", entry.id));
     },
