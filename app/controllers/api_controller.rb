@@ -119,6 +119,22 @@ class ApiController < ActionController::API
     end
   end
 
+  def public_distro
+    render json: Database.with_connection { |db| with_public_distro(db) { |store| store.public_view(params[:distro]) } }
+  end
+
+  def change_public_distro
+    Security.throttle!("public-distro:#{request.remote_ip}", 40, 60)
+    payload = Database.write do |db|
+      with_public_distro(db) do |store, workspace|
+        result = store.change(input.merge("id" => params[:distro]))
+        db.execute("UPDATE circles SET workspace=? WHERE id=?", [JSON.generate(workspace), params[:circle]])
+        result.merge(distro: store.public_view(params[:distro]))
+      end
+    end
+    render json: payload
+  end
+
   def public_listings
     payload = Database.with_connection do |db|
       PublicationStore.new(db).browse(params[:after], calendar: params[:calendar] == "1")
@@ -176,6 +192,14 @@ class ApiController < ActionController::API
   end
 
   private
+
+  def with_public_distro(db)
+    raw = db.get_first_value("SELECT workspace FROM circles WHERE id=?", [params[:circle]])
+    require!(raw, 404, "Distro not found.")
+    workspace = JSON.parse(raw)
+    store = DistroStore.new(workspace, account_session(db)&.fetch("id"), nil, public_access: true)
+    yield store, workspace
+  end
 
   def input = request.env.fetch("hestia.input")
 

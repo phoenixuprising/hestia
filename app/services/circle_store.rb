@@ -62,12 +62,21 @@ class CircleStore
     circle[:activityKeys] = keys.view(user_id)
     circle[:activityEpoch] = keys.current
     circle[:encryptedSettings] = encrypted_settings(id)
+    circle[:distros] = DistroStore.new(JSON.parse(row.fetch("workspace")), user_id, role).view if circle[:plugins].any? { |plan| plan["id"] == "distros" && plan["enabled"] }
     circle[:publications] = PublicationStore.new(@db).for_circle(id) if role == "organizer"
     circle
   end
 
   def change(row, user_id, input)
     data = JSON.parse(row.fetch("workspace"))
+    if input["operation"].is_a?(String) && input["operation"].start_with?("distro.")
+      store = DistroStore.new(data, user_id, row["role"], keys: CircleKeys.new(@db, row["id"]),
+        member_exists: ->(id) { @db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [row["id"], id]) })
+      result = store.change(input)
+      updated = JSON.generate(data)
+      @db.execute("UPDATE circles SET workspace=? WHERE id=?", [updated, row["id"]])
+      return result.merge(circle: view(row.merge("workspace" => updated), user_id))
+    end
     recipients = AccountEncryption.new(@db).for_circle(row["id"]) if input["operation"] == "message.send"
     activity_keys = CircleKeys.new(@db, row["id"]) if input["operation"] == "record.save"
     lender_active = ->(lender_id) { @db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [row["id"], lender_id]) }
@@ -80,7 +89,7 @@ class CircleStore
       PublicationStore.new(@db).unpublish_utility(row["id"], input["plugin"]) unless input["enabled"]
     end
     @db.execute("UPDATE circles SET workspace=? WHERE id=?", [JSON.generate(data), row["id"]])
-    result.merge(circle: view(row, user_id, workspace))
+    result.merge(circle: view(row.merge("workspace" => JSON.generate(data)), user_id, workspace))
   end
 
   def publish(row, user_id, record_id, input)

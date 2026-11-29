@@ -105,7 +105,7 @@ class Workspace
   def save_record(input)
     require!((input.keys - %w[operation id newId plugin related data content]).empty?, 400, "Send encrypted activity content.")
     plugin = active_plugin(input["plugin"])
-    require!(plugin["workflow"] != "chat", 400, "Use the conversation to send a message.")
+    require!(!%w[chat distro].include?(plugin["workflow"]), 400, "Use the utility’s own form.")
     existing = find_record(input["id"]).first if input["id"].present?
     if existing
       require!(existing["plugin"] == plugin["id"], 400, "An activity belongs to its original utility.")

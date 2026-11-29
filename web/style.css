@@ -419,3 +419,78 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 
 .public-help { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 24px; padding: 12px 18px; color: var(--muted); font-size: .875rem; }
 .public-help a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Distros */
+.distro-detail, .distro-directory, .distro-calendar, .distro-heading { max-width: 900px; }
+.distro-detail, .distro-directory { display: grid; gap: 24px; }
+.distro-heading, .distro-card, .distro-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.distro-heading { margin-block-end: 18px; }
+.distro-heading p { margin-top: 4px; color: var(--muted); }
+.distro-card { padding: 18px 22px; }
+.distro-card h2 a { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.distro-card p { margin-top: 12px; color: var(--ink); }
+.distro-card small, .distro-row small, .distro-upcoming small { display: block; margin-top: 4px; color: var(--muted); }
+.distro-title { justify-content: flex-start; flex-wrap: wrap; gap: 4px 10px; }
+.distro-title h1, .distro-title h2 { overflow-wrap: anywhere; }
+.distro-edit { color: var(--green); white-space: nowrap; }
+.distro-date {
+  display: grid; flex: 0 0 68px; align-content: center; min-height: 88px; padding: 8px;
+  text-align: center; background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
+  color: var(--green); font-size: .8rem; line-height: 1.2; font-weight: 700;
+}
+.distro-date b { font-family: var(--display); font-size: 2.35rem; font-weight: 400; }
+.distro-hero { background: var(--surface-soft); padding: 20px; display: flex; gap: 16px; align-items: center; }
+.distro-hero-info { flex: 1; min-width: 0; }
+.distro-hero h1 { font-size: clamp(1.5rem, 3.1vw, 2.3rem); }
+.distro-hero p { margin-top: 5px; }
+.distro-hero p svg { vertical-align: text-bottom; }
+.distro-primary-actions { display: grid; justify-items: stretch; }
+.distro-manager:empty { display: none; }
+.distro-manager { margin-top: -10px; }
+.distro-notice {
+  margin: 0; padding: 12px 16px; background: var(--green-soft); border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.distro-needs { background: var(--green-soft); padding: 16px 20px; }
+.distro-list, .distro-upcoming ul, .distro-month { list-style: none; margin: 0; padding: 0; }
+.distro-list .distro-row:first-child { border-top: 0; }
+.distro-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.distro-row .button-row { justify-content: flex-end; flex: 0 0 auto; max-width: 50%; }
+.distro-needs .distro-row:last-child { padding-bottom: 0; }
+.distro-contributions h3 { color: var(--green); font: 700 .875rem var(--sans); border-bottom: 1px solid var(--line); margin: 12px 0 0; padding-bottom: 6px; }
+.distro-contributions details { color: var(--green); font-size: .875rem; margin-top: 5px; }
+.distro-contributions summary { cursor: pointer; }
+.distro-contributions details p { margin: 5px 0 0; color: var(--ink); }
+.distro-upcoming { padding-top: 14px; border-top: 1px solid var(--line); }
+.distro-upcoming ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.distro-upcoming li { overflow-wrap: anywhere; }
+.distro-public-shell { width: min(900px, calc(100% - 32px)); margin: 24px auto; }
+.distro-public-shell .brand { display: inline-flex; margin-bottom: 18px; }
+.distro-form-group { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 9px; }
+.distro-form-group legend { padding-inline: 4px; color: var(--ink); font-weight: 650; }
+.distro-required { color: var(--danger); }
+.distro-check { display: flex; align-items: start; gap: 8px; }
+.distro-check input { flex: 0 0 auto; width: 1rem; height: 1rem; accent-color: var(--green); margin: 3px 0 0; }
+.distro-allergen-options { border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; padding: 4px 8px; }
+.distro-allergen-options label { padding: 6px 0; cursor: pointer; }
+.distro-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.distro-calendar-cell { min-height: 62px; border: 1px solid var(--line); padding: 6px; }
+.distro-calendar-cell a { font-size: .8rem; display: block; margin-top: 6px; padding: 4px; border-radius: 4px; background: var(--surface-soft); text-decoration: underline; color: var(--green); overflow-wrap: anywhere; }
+.distro-calendar-cell span { display: block; text-decoration: none; }
+.distro-agenda { display: none; }
+
+@media (max-width: 760px) {
+  .distro-card, .distro-hero, .distro-needs { padding: 12px; }
+  .distro-hero { flex-wrap: wrap; }
+  .distro-primary-actions { flex: 1 0 100%; }
+  .distro-upcoming ul { grid-template-columns: 1fr; }
+  .distro-month { display: none; }
+  .distro-agenda { display: block; }
+}
+.distro-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); color: var(--muted); font-size: .8rem; text-align: center; margin-bottom: 4px; }
+@media (max-width: 760px) { .distro-weekdays { display: none; } }

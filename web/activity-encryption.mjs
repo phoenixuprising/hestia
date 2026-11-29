@@ -109,3 +109,12 @@ export async function decryptActivity(circleId, record, key, plugin) {
   }
   return { title: name, description: details, data, slotMap };
 }
+
+export async function encryptDistroContent(circle, id, scope, content, key) {
+  const epoch = circle.activityEpoch;
+  return { epoch, ...await seal(key, aad("hestia:distro:v1", circle.id, id, scope, epoch), content) };
+}
+
+export function decryptDistroContent(circleId, id, scope, packet, key) {
+  return open(key, aad("hestia:distro:v1", circleId, id, scope, packet.epoch), packet);
+}
