@@ -3,6 +3,8 @@ require "socket"
 require "json"
 require "digest"
 require "fileutils"
+require "base64"
+require "nokogiri"
 require "tmpdir"
 require_relative "../../app/services/security"
 require_relative "../../app/services/request_boundary"
@@ -62,11 +64,18 @@ begin
       entry = manifest_data.fetch(key)
       digest = Digest::SHA256.hexdigest(response.body.b)
       abort "delivered HTML digest mismatch" unless digest == Digest::SHA256.hexdigest(html)
-      scripts = response.body.scan(/<script\b[^>]*>(.*?)<\/script>/im).flatten.reject { |body| body.strip.empty? }
-      delivered_hashes = scripts.map { |body| "sha256-#{[Digest::SHA256.digest(body)].pack('m0')}" }.uniq
+      parsed = Nokogiri::HTML5.parse(response.body.b, nil, "UTF-8")
+      delivered_hashes = parsed.css("script:not([src])").filter_map do |script|
+        next unless script.namespace.nil?
+
+        text = script.text
+        next if text.empty?
+
+        "sha256-#{Base64.strict_encode64(Digest::SHA256.digest(text))}"
+      end.uniq.sort
       abort "delivered HTML document digest differs from manifest" unless digest == entry.fetch("document_sha256")
       scripts = entry.fetch("scripts")
-      abort "delivered HTML script hashes differ from manifest" unless delivered_hashes.sort == scripts.sort
+      abort "delivered HTML script hashes differ from manifest" unless delivered_hashes == scripts.sort
       csp = response["content-security-policy"].to_s
       scripts.each { |hash| abort "manifest hash missing from CSP #{path}" unless csp.include?("'#{hash}'") }
       expected = path == "/storybook/iframe.html" ? "frame-ancestors 'self'" : "frame-ancestors 'none'"
