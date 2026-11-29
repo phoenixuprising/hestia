@@ -35,7 +35,7 @@ function dispatchPaid(value) { return value === true || value === 'true'; }
 
 export async function run(args, {fs, env, fetch: fetchImpl}) {
   let mode;
-  if (args.length === 1 && (args[0] === '--verify' || args[0] === '--review')) mode = args[0];
+  if (args.length === 1 && ['--verify','--review','--publish'].includes(args[0])) mode = args[0];
   const append = async summary => {
     try {
       const path = env.GITHUB_STEP_SUMMARY;
@@ -54,6 +54,24 @@ export async function run(args, {fs, env, fetch: fetchImpl}) {
     if (raw.byteLength > MAX_EVENT_BYTES) throw new Error('input');
     let event = eventBytes(raw);
     const dispatch = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+    if (mode === '--publish') {
+      if (env.ENABLE_PR_AI_REVIEW !== 'true') throw new Error('input');
+      if (dispatch) {
+        if (!trustedEnvironment(env) || !allowedRepository(event)) throw new Error('input');
+        dispatchNumber(event.inputs?.pr_number);
+        if (dispatchPaid(event.inputs?.paid_smoke) !== true) throw new Error('input');
+      } else if (!allowedPullRequest(env,event)) throw new Error('input');
+      const path=env.REVIEW_REPORT_PATH;if(typeof path!=='string'||!path)throw new Error('input');
+      const stat=await fs.stat(path);if(!Number.isSafeInteger(stat.size)||stat.size<1||stat.size>32768)throw new Error('input');
+      const raw=await fs.readFile(path);if(raw.byteLength>32768)throw new Error('input');
+      const report=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
+      const expected=dispatch?dispatchNumber(event.inputs.pr_number):event.pull_request.number;
+      if(report?.tuple?.number!==expected)throw new Error('input');
+      const {publishReview}=await import('./publisher.mjs');
+      const result=await publishReview(report,{fetch:fetchImpl,token:env.GH_REVIEW_TOKEN});
+      const summary=result.status==='published'?'Review published.':result.status==='already_published'?'Review already published for this revision.':'Review unavailable; no comment was published.';
+      return append(summary);
+    }
     let paidSmoke = false;
     if (dispatch) {
       if (!trustedEnvironment(env) || !allowedRepository(event)) throw new Error('input');
@@ -82,6 +100,11 @@ export async function run(args, {fs, env, fetch: fetchImpl}) {
     });
     if (outcome.status !== 'reviewed' || typeof outcome.summary !== 'string' || outcome.summary.length > 8192) {
       return append('The model review was unavailable. This is advisory and does not affect the pull request.');
+    }
+    if (outcome.report) {
+      const report=JSON.stringify(outcome.report);
+      if(Buffer.byteLength(report)>32768)return append(outcome.summary);
+      try{const reportPath=env.REVIEW_REPORT_PATH;if(typeof reportPath!=='string'||!reportPath)throw new Error('io');await fs.writeFile(reportPath,report,{encoding:'utf8',mode:0o600})}catch{return append(outcome.summary)}
     }
     return append(outcome.summary);
   } catch { return append(SAFE_FAILURE); }

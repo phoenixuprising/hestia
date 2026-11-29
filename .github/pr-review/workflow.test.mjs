@@ -32,7 +32,15 @@ test('paid manual dispatch remains explicit and provider-free dispatch defaults 
 
 test('review job retains narrow permissions and uses the secret only for the review step', () => {
   assert.match(workflow, /permissions:\n  contents: read/);
-  assert.doesNotMatch(workflow, /\b(contents|pull-requests|issues):\s*(write|read-all)/);
+  assert.match(workflow, /  review:\n    needs: verify\n    permissions:\n      contents: read\n      pull-requests: write/);
+  assert.doesNotMatch(workflow, /issues:\s*write|contents:\s*write|pull-requests:\s*read-all/);
   assert.equal((workflow.match(/secrets\.HESTIA_CODEX_KEY/g) ?? []).length, 1);
   assert.match(workflow, /OPENAI_API_KEY: \$\{\{ secrets\.HESTIA_CODEX_KEY \}\}/);
+  assert.match(workflow, /GH_REVIEW_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(workflow, /--publish/);
+  const steps=workflow.split('      - name:');
+  const model=steps.find(step=>step.includes('--review'))??'';
+  const publisher=steps.find(step=>step.includes('--publish'))??'';
+  assert.match(model,/OPENAI_API_KEY:/);assert.doesNotMatch(model,/GH_REVIEW_TOKEN/);
+  assert.match(publisher,/GH_REVIEW_TOKEN:/);assert.doesNotMatch(publisher,/OPENAI_API_KEY|secrets\./);
 });

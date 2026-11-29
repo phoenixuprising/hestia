@@ -41,6 +41,9 @@ jobs:
 
   review:
     needs: verify
+    permissions:
+      contents: read
+      pull-requests: write
     if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'main' && vars.HESTIA_PR_AI_REVIEW_ENABLED != 'false' || github.event_name == 'workflow_dispatch' && inputs.paid_smoke == true)
     runs-on: ubuntu-24.04
     environment: hestia-pr-ai-review
@@ -57,4 +60,11 @@ jobs:
         run: node .github/pr-review/run.mjs --review
         env:
           ENABLE_PR_AI_REVIEW: 'true'
+          REVIEW_REPORT_PATH: ${{ runner.temp }}/hestia-pr-review.json
           OPENAI_API_KEY: ${{ secrets.HESTIA_CODEX_KEY }}
+      - name: Publish advisory review
+        run: node .github/pr-review/run.mjs --publish
+        env:
+          ENABLE_PR_AI_REVIEW: 'true'
+          REVIEW_REPORT_PATH: ${{ runner.temp }}/hestia-pr-review.json
+          GH_REVIEW_TOKEN: ${{ github.token }}

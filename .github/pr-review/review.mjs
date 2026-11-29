@@ -1,5 +1,6 @@
+import {createHash} from 'node:crypto';
 import {normalizeEvent, revalidate} from './github.mjs';
-import {minimizeCompare, formatReview} from './core.mjs';
+import {minimizeCompare, formatReview, serializePass, SECURITY_TAXONOMY, PRIVACY_TAXONOMY} from './core.mjs';
 import {prepareRequest, decodeResponse} from './openai.mjs';
 import {postResponses} from './transport.mjs';
 
@@ -32,7 +33,7 @@ export async function reviewRevision(event, {githubFetch, openaiFetch, apiKey} =
   const finalCheck = await verify(tuple, githubFetch, snapshot);
   if (!finalCheck) return safe();
   try {
-    return Object.freeze({status:'reviewed', summary:formatReview(projection, security, privacy)});
+    return Object.freeze({status:'reviewed', summary:formatReview(projection, security, privacy), report:Object.freeze({version:1,tuple,compareDigest:createHash('sha256').update(snapshot).digest('hex'),security:serializePass(security,projection,SECURITY_TAXONOMY),privacy:serializePass(privacy,projection,PRIVACY_TAXONOMY)})});
   } catch { return safe(); }
 }
 

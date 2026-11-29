@@ -95,6 +95,29 @@ function formatPass(name,handle,minimized,taxonomy){
  const locations=locationsByHandle.get(minimized);
  return `${name}:\n${cert.findings.length?cert.findings.map(f=>{const loc=locations.get(`${f.hunkId}:${f.lineId}`);return `- ${f.severity} — ${taxonomy.rules[f.ruleId].risk} Mitigation: ${taxonomy.rules[f.ruleId].mitigation} (\`${loc.filename}\`, ${f.kind==='+'?'new':'old'} line ${f.kind==='+'?loc.newLine:loc.oldLine})`;}).join('\n'): p.coverage==='complete'&&p.hunks.length?'No findings in the complete reviewed set.':p.hunks.length?'No findings in the reviewed subset; review is partial.':p.omissions.limit_exceeded?'No findings assessment: review is incomplete because a safety limit was exceeded.':'No findings assessment: review is incomplete and no eligible changes were available.'}`;
 }
+export function serializePass(handle,minimized,taxonomy){
+ projection(minimized);
+ if(handle===null)return null;
+ const cert=certificates.get(handle);if(!cert||cert.minimized!==minimized||cert.taxonomy!==taxonomy)fail();
+ return Object.freeze({findings:Object.freeze(cert.findings.map(({ruleId,severity,hunkId,lineId})=>Object.freeze({ruleId,severity,hunkId,lineId}))) });
+}
+export function revalidatePass(dto,minimized,taxonomy){
+ if(dto===null)return null;
+ const validate=taxonomy===SECURITY_TAXONOMY?validateSecurity:taxonomy===PRIVACY_TAXONOMY?validatePrivacy:null;
+ if(!validate)fail(); return validate(dto,minimized);
+}
+export function formatInlineComments(minimized,security,privacy,limit=16){
+ projection(minimized);if(!Number.isSafeInteger(limit)||limit<0||limit>16)fail();
+ const grouped=new Map();
+ for(const [handle,taxonomy] of [[security,SECURITY_TAXONOMY],[privacy,PRIVACY_TAXONOMY]]){
+  if(handle===null)continue;const cert=certificates.get(handle);if(!cert||cert.minimized!==minimized||cert.taxonomy!==taxonomy)fail();
+  const locations=locationsByHandle.get(minimized);
+  for(const f of cert.findings){const loc=locations.get(`${f.hunkId}:${f.lineId}`),side=f.kind==='+'?'RIGHT':'LEFT',line=side==='RIGHT'?loc.newLine:loc.oldLine,key=`${loc.filename}:${side}:${line}`;
+   if(!grouped.has(key))grouped.set(key,{path:loc.filename,line,side,rules:[]});grouped.get(key).rules.push(`${taxonomy===SECURITY_TAXONOMY?'Security':'Privacy'}: ${f.severity} — ${taxonomy.rules[f.ruleId].risk} Mitigation: ${taxonomy.rules[f.ruleId].mitigation}`);
+  }
+ }
+ return [...grouped.values()].slice(0,limit).map(({path,line,side,rules})=>({path,line,side,body:rules.join('\n')}));
+}
 export function formatReview(minimized,security,privacy){
  const p=projection(minimized);const state=p.coverage==='complete'&&p.hunks.length?'complete':p.hunks.length?'partial':'incomplete';
  return `Coverage: ${state}.\n\n${formatPass('Security',security,minimized,SECURITY_TAXONOMY)}\n\n${formatPass('Privacy',privacy,minimized,PRIVACY_TAXONOMY)}`;
