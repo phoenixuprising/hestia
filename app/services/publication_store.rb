@@ -39,8 +39,10 @@ class PublicationStore
     @db.execute("SELECT #{PUBLIC_COLUMNS}, record_id AS \"recordId\" FROM publications WHERE circle_id=?", [circle_id])
   end
 
+  def self.publishable?(plugin) = plugin&.fetch("workflow") != "lending"
+
   def publish(circle_id, record_id, plugin_id, input)
-    require!(PluginCatalog.find(plugin_id)&.fetch("workflow") != "lending", 403,
+    require!(self.class.publishable?(PluginCatalog.find(plugin_id)), 403,
       "Item-sharing listings stay within the circle and cannot be published.")
     require!((input.keys - %w[title summary date time]).empty?, 400, "Choose only public listing fields.")
     title = text(input["title"], 110, "Public title", required: true)

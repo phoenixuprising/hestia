@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { testDatabase } from "./support/database.mjs";
 import { testFetch as fetch, testServer } from "./support/server.mjs";
-import { todayIn } from "../web/common/domain.mjs";
+import { todayIn } from "../web/common/display.mjs";
 
 const exec = promisify(execFile);
 

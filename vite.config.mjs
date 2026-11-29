@@ -29,7 +29,10 @@ export default defineConfig(({ mode }) => ({
   base: "./",
   publicDir: "public",
   resolve: mode === "demo" ? {
-    alias: { "./config.mjs": new URL("./web/demo-config.mjs", import.meta.url).pathname }
+    alias: {
+      "./config.mjs": new URL("./web/demo-config.mjs", import.meta.url).pathname,
+      "./request.mjs": new URL("./web/demo.mjs", import.meta.url).pathname
+    }
   } : {},
   build: {
     outDir: mode === "demo" ? "../dist" : "../public",

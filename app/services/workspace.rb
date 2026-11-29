@@ -13,7 +13,7 @@ class Workspace
     @lender_active = lender_active
   end
 
-  def view
+  def view(today:, member_ids:)
     enabled = @data.fetch("enabled")
     claims = commitments.group_by { |item| item["record"] }
     {
@@ -21,10 +21,17 @@ class Workspace
       records: records.filter_map do |record|
         plugin = PluginCatalog.find(record["plugin"])
         if plugin && enabled.include?(record["plugin"])
-          record.merge("progress" => summary(record, plugin, claims.fetch(record["id"], [])))
+          progress = summary(record, plugin, claims.fetch(record["id"], []))
+          record.merge("progress" => progress,
+            "availability" => availability(record, plugin, progress, today, member_ids),
+            "canEdit" => can_manage?(record, plugin),
+            "canRemove" => can_manage?(record, plugin) && removable?(record, plugin),
+            "canPublish" => @organizer && PublicationStore.publishable?(plugin))
         end
       end,
-      messages: messages.select { |item| enabled.include?(item["plugin"]) && PluginCatalog.find(item["plugin"]) }
+      messages: messages.filter_map do |item|
+        item.merge("canRemove" => can_coordinate?(item)) if enabled.include?(item["plugin"]) && PluginCatalog.find(item["plugin"])
+      end
     }
   end
 
@@ -90,6 +97,33 @@ class Workspace
       result[:participants] = claims.pluck("member") if can_coordinate?(record) && plugin["workflow"] == "signup"
     end
     result
+  end
+
+  def availability(record, plugin, progress, today, member_ids)
+    upcoming = record["data"]["date"].blank? || record["data"]["date"] >= today
+    case plugin["workflow"]
+    when "slots"
+      open_dates = progress.fetch(:slots).filter_map { |slot| slot[:date] if !slot[:filled] && slot[:date] >= today }
+      { needsHelp: open_dates.any?, remaining: open_dates.size, openDates: open_dates }
+    when "signup"
+      remaining = progress[:total] - progress[:count]
+      open = upcoming && remaining.positive?
+      { needsHelp: open, remaining: remaining, canSignUp: open && progress[:mine].zero? }
+    when "pledge"
+      goal_reached = progress[:amount] >= progress[:total]
+      { needsHelp: upcoming && !goal_reached, goalReached: goal_reached }
+    when "lending"
+      lender_active = member_ids.include?(record["author"])
+      available = lender_active && !progress[:loan]
+      { needsHelp: available, lenderActive: lender_active,
+        canBorrow: available && !item_sharing.lender?(record), canReturn: item_sharing.can_return?(record, progress[:loan]) }
+    else
+      { needsHelp: false }
+    end
+  end
+
+  def removable?(record, plugin)
+    plugin["workflow"] != "lending" || !item_sharing.loan(record)
   end
 
   def save_record(input)
@@ -179,7 +213,7 @@ class Workspace
     record, plugin = find_record(input["id"])
     require!(can_manage?(record, plugin), 403,
       plugin["workflow"] == "lending" ? "Only the lender can remove this listing." : "Only the author or an organizer can remove this activity.")
-    require!(plugin["workflow"] != "lending" || !item_sharing.loan(record), 409,
+    require!(removable?(record, plugin), 409,
       "Mark the item returned before removing its listing.")
     id = record["id"]
     records.delete(record)

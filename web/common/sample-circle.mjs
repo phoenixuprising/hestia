@@ -1,4 +1,5 @@
-import { addDays, newWorkspace, todayIn } from "./domain.mjs";
+import { newWorkspace } from "./domain.mjs";
+import { addDays, todayIn } from "./display.mjs";
 import sample from "./sample-data.json" with { type: "json" };
 
 export function sampleCircle(plugins, organizer, timeZone = "America/Denver") {

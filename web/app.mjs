@@ -1,7 +1,7 @@
+import { request } from "./request.mjs";
 import { demo } from "./config.mjs";
 import { cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs";
 import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, profileForm, publicationForm, userSettings } from "./dialogs.mjs";
-import { textValue } from "./common/domain.mjs";
 
 const app = document.querySelector("#app");
 const modal = document.querySelector("#modal");
@@ -18,20 +18,6 @@ const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.has("invite")) {
   state.inviteCode = fragment.get("invite");
   history.replaceState(null, "", location.pathname + location.search);
-}
-
-const demoRequest = demo ? (await import("./demo.mjs")).demoRequest : null;
-async function request(path, input) {
-  if (demoRequest) return demoRequest(path, input);
-  const options = input ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) } : {};
-  const response = await fetch(path, { ...options, cache: "no-store", credentials: "same-origin" });
-  const data = await response.json();
-  if (!response.ok) {
-    const error = new Error(data.error || "The request could not be completed.");
-    error.status = response.status;
-    throw error;
-  }
-  return data;
 }
 
 const selectedKey = "common-ground-circle";
@@ -429,8 +415,7 @@ const forms = {
     await fillFromSession(result);
   },
   async profile(_form, values) {
-    const name = textValue(values.name, 60, "Display name", true);
-    const session = await request("/api/profile", { name });
+    const session = await request("/api/profile", { name: values.name });
     const circleId = state.circle?.id;
     state.account = session.account;
     state.circles = session.circles;
@@ -553,13 +538,19 @@ modal.addEventListener("click", event => {
 });
 window.addEventListener("hashchange", handleRoute);
 
-async function refreshChat() {
-  if (demo || working || state.publicPage || !state.circle || document.hidden || state.route.page !== "utility" ||
-      pluginOf(state, state.route.id)?.workflow !== "chat" || modal.open) return;
+async function refreshCircle() {
+  if (working || state.publicPage || !state.circle || document.hidden || modal.open) return;
   const before = state.circle;
+  const refreshAvailability = before.availabilityDate < circleToday(state);
+  const refreshMessages = !demo && state.route.page === "utility" && pluginOf(state, state.route.id)?.workflow === "chat";
+  if (!refreshAvailability && !refreshMessages) return;
   try {
     const updated = await request(pathFor());
     if (state.circle !== before || working || modal.open) return;
+    if (updated.availabilityDate !== before.availabilityDate) {
+      state.circle = updated;
+      return render();
+    }
     const log = document.querySelector("#chat-log");
     if (!log) return;
     state.circle = updated;
@@ -580,7 +571,7 @@ async function refreshChat() {
 
 try {
   await fillFromSession(await request("/api/session"), true);
-  if (!demo) setInterval(refreshChat, 12000);
+  setInterval(refreshCircle, 12000);
 } catch {
   app.innerHTML = '<main id="main" class="boot"><p>Hestia could not open. Reload to try again.</p></main>';
 }

@@ -98,6 +98,16 @@ test("item sharing is circle-only, lender-managed, and transactionally exclusive
   const id = saved.id;
   const wire = item(saved.circle, id);
   available(wire);
+  assert.equal(wire.canEdit, true);
+  assert.equal(wire.canRemove, true);
+  assert.equal(wire.canPublish, false);
+  assert.deepEqual(wire.availability, {
+    needsHelp: true, lenderActive: true, canBorrow: false, canReturn: false
+  });
+  const organizerItem = item(await view(), id);
+  assert.equal(organizerItem.canEdit, false);
+  assert.equal(organizerItem.canPublish, false);
+  assert.equal(organizerItem.availability.canBorrow, true);
   assert.equal(wire.author, lender.account.id);
   assert.equal(wire.title, name);
   assert.equal(wire.description, description);

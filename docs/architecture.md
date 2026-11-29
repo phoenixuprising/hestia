@@ -14,6 +14,8 @@ Hestia runs on Ruby on Rails with SQLite by default or PostgreSQL, and a browser
 
 Vite builds the browser app from `web/` into `public/`, where Rails serves it alongside the API. The standalone demo builds into `dist/` and stores its changes in the browser. The app and demo share utility manifests and sample fixtures. [Vite configuration](../vite.config.mjs)
 
+For the self-hosted app, Rails calculates activity availability in the circle’s time zone and returns the actions available to the current member. JavaScript renders those results and handles navigation, search, and form interactions. Write endpoints check current permissions and workspace state on every request. The standalone demo supplies the same response fields from browser-local data. Vite includes that implementation only in the demo build.
+
 Appearance is a browser/device-local preference, separate from account profiles and circle settings. A small synchronous same-origin script in `web/public/appearance.js` reads it before the emitted stylesheet and deferred app module run. Vite copies that classic script unchanged into both build modes. It sets a root attribute, while CSS `color-scheme` and `light-dark()` tokens select the palette. System mode follows live OS changes; unavailable media APIs leave the choice to CSS, and unavailable storage does not block a session-only selection. Appearance does not change account credentials or the database. The documentation stays script-free under its existing `script-src 'none'` policy and follows the OS independently.
 
 ## Private content and public publishing
