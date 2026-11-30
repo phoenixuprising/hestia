@@ -1,6 +1,32 @@
 Rails.application.routes.draw do
-  get "distros", to: redirect("/#/distros")
-  get "distros/:slug", to: redirect("/#/distros/%{slug}"), constraints: { slug: /[a-z0-9]+(?:-[a-z0-9]+)*/ }
+  uuid = /[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/
+  meal = /#{uuid}\.\d{1,9}/
+  month = /\d{4}-(0[1-9]|1[0-2])/
+  scope controller: :pages, format: false do
+    get "public", action: :show, defaults: { page: "public" }
+    get "public/calendar", action: :show, defaults: { page: "public-calendar" }
+    get "public/listings/:id", action: :show, defaults: { page: "public-listing" }, constraints: { id: uuid }
+
+    scope "public/distros/:circleId/:entryId", constraints: { circleId: uuid, entryId: uuid }, defaults: { page: "public-distro" } do
+      get "", action: :show
+      get "meals/:target", action: :show, constraints: { target: meal }
+      get "calendar(/:target)", action: :show, defaults: { calendar: true }, constraints: { target: month }
+    end
+
+    scope "circles/:circleId", constraints: { circleId: uuid } do
+      get "", action: :show, defaults: { page: "overview" }
+      %w[board calendar directory members privacy distros].each do |page|
+        get page, action: :show, defaults: { page: page }
+      end
+      get "activities/:id", action: :show, defaults: { page: "activity" }, constraints: { id: uuid }
+      get "utilities/:id", action: :show, defaults: { page: "utility" }, constraints: { id: /[a-z0-9-]+/ }
+      scope "distros/:entryId", constraints: { entryId: uuid }, defaults: { page: "distros" } do
+        get "", action: :show
+        get "meals/:target", action: :show, constraints: { target: meal }
+        get "calendar(/:target)", action: :show, defaults: { calendar: true }, constraints: { target: month }
+      end
+    end
+  end
 
   scope "/api", controller: :api, defaults: { format: :json } do
     get "session", action: :show_session
@@ -16,6 +42,7 @@ Rails.application.routes.draw do
     post "accept-invite", action: :accept_invite
     post "circles", action: :create_circle
     get "circles/:id", action: :show_circle
+    get "circles/:id/distros/:distro", action: :circle_distro
     post "circles/:id/change", action: :change_circle
     post "circles/:id/save-activity", action: :save_activity
     post "circles/:id/send-message", action: :send_message

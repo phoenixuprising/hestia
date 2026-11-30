@@ -12,9 +12,9 @@ Hestia runs on Ruby on Rails with SQLite by default or PostgreSQL, and a browser
 
 ## Frontend
 
-Vite builds the browser app from `web/` into `public/`, where Rails serves it alongside the API. The standalone demo builds into `dist/` and stores its changes in the browser. The app and demo share utility manifests and sample fixtures. [Vite configuration](../vite.config.mjs)
+Vite builds the browser app from `web/` into `public/`. Rails owns page URLs and serves the app alongside the API. Private workspace links carry a circle ID and resource links use stable IDs. The standalone demo builds into `dist/`, uses hash navigation, and stores its changes in the browser. The app and demo share utility manifests and sample fixtures. [Vite configuration](../vite.config.mjs)
 
-For the self-hosted app, Rails calculates activity availability in the circle’s time zone and returns the actions available to the current member. JavaScript renders those results and handles navigation, search, and form interactions. Write endpoints check current permissions and workspace state on every request. The standalone demo supplies the same response fields from browser-local data. Vite includes that implementation only in the demo build.
+For the self-hosted app, Rails calculates activity availability in the circle’s time zone and returns the actions available to the current member. JavaScript renders those results and handles search, dialogs, and form interactions. Write endpoints check current permissions and workspace state on every request. The standalone demo supplies the same response fields from browser-local data. Vite includes that implementation only in the demo build.
 
 Appearance is a browser/device-local preference, separate from account profiles and circle settings. A small synchronous same-origin script in `web/public/appearance.js` reads it before the emitted stylesheet and deferred app module run. Vite copies that classic script unchanged into both build modes. It sets a root attribute, while CSS `color-scheme` and `light-dark()` tokens select the palette. System mode follows live OS changes; unavailable media APIs leave the choice to CSS, and unavailable storage does not block a session-only selection. Appearance does not change account credentials or the database. The documentation stays script-free under its existing `script-src 'none'` policy and follows the OS independently.
 
@@ -27,6 +27,10 @@ Invitation links contain one single-use server token in `#invite=<code>`, with o
 The `001_plaintext` storage baseline is fresh-database-only. Startup rejects older encrypted or unversioned schemas before application-schema/data changes; it does not decrypt, convert, or reset them. Existing databases and browser-held keys must be preserved separately. [Database operations](database.md)
 
 Published listings use a separate database table and a public identifier. The public API selects the public title, summary, date, and time from that table. It reads no fields from the private activity. Publication changes and activity deletion go through the circle’s authorization and write transaction. [Publication store](../app/services/publication_store.rb)
+
+## Distro scheduling
+
+Rails resolves recurring meal occurrences, preserves booked meals and individual moves when schedules change, and calculates need availability for a selected occurrence. Calendar requests return a bounded month of occurrences. Schedule edits use the distro revision and the circle write transaction, which also protects claim quantities from concurrent writes. Signed-in and guest write paths close new distro signups at the meal cutoff in the relevant schedule’s time zone. Existing contributions can still be edited or canceled. Circle activities and meal-train slots close new commitments after the circle-local date. Fundraising pledges remain open. [Schedule rules](../app/services/distro_schedule.rb) · [Distro store](../app/services/distro_store.rb)
 
 ## Item sharing
 

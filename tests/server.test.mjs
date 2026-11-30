@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { testDatabase } from "./support/database.mjs";
 import { testFetch as fetch, testServer } from "./support/server.mjs";
-import { todayIn } from "../web/common/display.mjs";
+import { addDays, todayIn } from "../web/common/display.mjs";
 
 const exec = promisify(execFile);
 
@@ -118,6 +118,8 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
     }
   }
   const normalCircle = await api(base, { cookie: owner });
+  assert.equal(normalCircle.canManage, true);
+  assert.equal(normalCircle.members.find(person => person.id === setup.account.id).canRemove, false);
   assert.equal(normalCircle.plugins.find(plugin => plugin.id === "item-sharing").enabled, false);
   const trainFixture = fixture.records.find(record => record.plugin === "meal-trains");
   assert.ok(trainFixture.data.date > todayIn(timeZone));
@@ -188,8 +190,10 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   }
   const save = async (...values) => api(base + "/save-activity", { cookie: owner, body: await activityPayload(...values) });
   await change({ operation: "record.save", plugin: "events", title: "Incomplete activity fixture" }, owner, 400);
-  const firstDelivery = "2027-12-01";
-  const train = await save("meal-trains", "Dinner delivery", { date: firstDelivery, endDate: "2027-12-03" });
+  const today = todayIn(timeZone);
+  const futureDate = days => addDays(today, days);
+  const firstDelivery = futureDate(5);
+  const train = await save("meal-trains", "Dinner delivery", { date: firstDelivery, endDate: futureDate(7) });
   const wireTrain = train.circle.records.find(item => item.id === train.id);
   assert.equal(wireTrain.data.date, firstDelivery);
   const takeDate = { operation: "commitment.set", id: train.id, active: true, slot: firstDelivery };
@@ -200,17 +204,17 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   assert.deepEqual(doubleBooking.map(res => res.status).sort(), [200, 409]);
   for (const res of doubleBooking) await res.json();
   const dropBookedDay = await activityPayload("meal-trains", "Dinner delivery", {
-    date: "2027-12-02", endDate: "2027-12-04"
+    date: futureDate(6), endDate: futureDate(8)
   }, { id: train.id });
   await api(base + "/save-activity", { cookie: owner, body: dropBookedDay, status: 409 });
   const updatedTrain = await save("meal-trains", "Dinner delivery", {
-    date: firstDelivery, endDate: "2027-12-04"
+    date: firstDelivery, endDate: futureDate(8)
   }, { id: train.id });
   const revisedTrain = updatedTrain.circle.records.find(record => record.id === train.id);
   assert.equal(revisedTrain.progress.slots[0].date, takeDate.slot);
   assert.equal(revisedTrain.progress.slots[0].filled, true);
 
-  const race = await save("events", "One remaining place", { date: "2026-12-10", capacity: "1" });
+  const race = await save("events", "One remaining place", { date: futureDate(10), capacity: "1" });
   const raceBody = JSON.stringify({ operation: "commitment.set", id: race.id, active: true });
   const raceResponses = await Promise.all([owner, member].map(cookie => fetch(origin + "/api/" + base + "/change", {
     method: "POST", headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" }, body: raceBody
@@ -220,9 +224,9 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   assert.equal((await api(base, { cookie: owner })).records.find(record => record.id === race.id).progress.count, 1);
 
   const plan = await save("meal-plans", "Soup for 20", { menu: "Soup", recipe: "https://mealie.example.org/recipes/soup" });
-  const shift = await save("cooking", "Kitchen prep", { date: "2026-12-03", capacity: "1" }, { related: plan.id });
+  const shift = await save("cooking", "Kitchen prep", { date: futureDate(3), capacity: "1" }, { related: plan.id });
   const publishRoute = base + "/publish/" + shift.id;
-  const publicCopy = { title: "Help in the kitchen", summary: "Bring an apron.", date: "2026-12-03" };
+  const publicCopy = { title: "Help in the kitchen", summary: "Bring an apron.", date: futureDate(3) };
   assert.deepEqual((await api("public-listings")).listings, []);
   await api(publishRoute, { body: publicCopy, status: 401 });
   await api(publishRoute, { cookie: member, body: publicCopy, status: 403 });
@@ -245,17 +249,21 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   await change(join, member);
   await change(join, owner, 409);
   const organizerView = await api(base, { cookie: owner });
+  assert.equal(organizerView.members.find(person => person.id === joined.account.id).canRemove, true);
   assert.deepEqual(organizerView.records.find(record => record.id === shift.id).progress.participants, [joined.account.id]);
   assert.equal(organizerView.records.find(record => record.id === shift.id).related, plan.id);
   assert.equal((await api(base, { cookie: member })).records.find(record => record.id === shift.id).progress.participants, undefined);
 
-  const fund = await save("fundraising", "Coats", { goal: "350" });
+  const fund = await save("fundraising", "Coats", { goal: "350", date: futureDate(-1) });
   const pledge = await change({ operation: "commitment.set", id: fund.id, active: true, amount: "50.25" }, member);
   assert.equal(pledge.circle.records.find(record => record.id === fund.id).progress.mine, 5025);
+  assert.equal(pledge.circle.records.find(record => record.id === fund.id).availability.needsHelp, false);
   const fundProgress = (await api(base, { cookie: owner })).records.find(record => record.id === fund.id).progress;
   assert.equal(fundProgress.amount, 5025);
   assert.equal(fundProgress.mine, 0);
   const memberCircle = await api(base, { cookie: member });
+  assert.equal(memberCircle.canManage, false);
+  assert.ok(memberCircle.members.every(person => !person.canRemove));
   const privatePlan = memberCircle.records.find(record => record.id === plan.id);
   assert.equal(privatePlan.title, "Soup for 20");
   assert.equal(privatePlan.data.menu, "Soup");

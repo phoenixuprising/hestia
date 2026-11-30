@@ -1,4 +1,5 @@
 import { demo } from "./config.mjs";
+import { pageHref, workspaceHref } from "./routes.mjs";
 import { addDays, safeLink, todayIn } from "./common/display.mjs";
 import { actionLabel } from "./common/plugins.mjs";
 import { icon } from "./icons.mjs";
@@ -9,10 +10,10 @@ export const esc = value => String(value ?? "").replace(/[&<>"']/g, character =>
 export const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase();
 export const pluginOf = (state, id) => state.circle.plugins.find(plugin => plugin.id === id);
 export const recordOf = (state, id) => state.circle.records.find(record => record.id === id);
-export const circleToday = state => todayIn(state.circle.timeZone);
+export const circleToday = state => state.circle.availabilityDate ?? todayIn(state.circle.timeZone);
 const nameOf = (state, id) => state.circle.members.find(member => member.id === id)?.name ?? "Former member";
-const activityUrl = id => "#/activity/" + encodeURIComponent(id);
-const appUrl = id => id === "distros" ? "#/distros" : "#/utility/" + encodeURIComponent(id);
+const activityUrl = (state, id) => workspaceHref(state.circle.id, "activity", id);
+const appUrl = (state, id) => id === "distros" ? workspaceHref(state.circle.id, "distros") : workspaceHref(state.circle.id, "utility", id);
 const dateOf = day => new Date(day + "T12:00:00Z");
 const dateFormat = (date, options) => new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(dateOf(date));
 const shortDate = date => dateFormat(date, { month: "short", day: "numeric" });
@@ -33,8 +34,8 @@ function avatar(name, extra = "") {
   return `<span class="avatar ${extra}" aria-hidden="true">${esc(initials(name))}</span>`;
 }
 
-export function brand() {
-  return `<a class="brand" href="#/overview">
+export function brand(circleId) {
+  return `<a class="brand" href="${workspaceHref(circleId, "overview")}">
     <span class="brand-icon">${icon("sprout", 23)}</span>
     <span>Hestia<small>Mutual aid workspace</small></span>
   </a>`;
@@ -51,7 +52,7 @@ function sidebar(state) {
   const currentActivity = route.page === "activity" ? recordOf(state, route.id) : null;
   const utilityId = currentActivity?.plugin ?? (route.page === "distros" ? "distros" : route.page === "utility" ? route.id : "");
   return `<aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
-    ${brand()}
+    ${brand(circle.id)}
     <details class="circle-picker">
       <summary aria-label="Switch circles" class="circle-summary">
         ${avatar(circle.name, "circle-avatar")}
@@ -66,19 +67,19 @@ function sidebar(state) {
     </details>
     <nav class="nav-main" aria-label="Workspace and utilities">
       <p class="nav-label">Workspace</p>
-      ${navLink("#/overview", "Overview", "home", route.page === "overview")}
-      ${navLink("#/board", "Aid board", "board", route.page === "board")}
-      ${navLink("#/calendar", "Calendar", "calendar", route.page === "calendar")}
-      ${demo ? "" : navLink("#/public", "Public board", "board", false)}
+      ${navLink(workspaceHref(circle.id, "overview"), "Overview", "home", route.page === "overview")}
+      ${navLink(workspaceHref(circle.id, "board"), "Aid board", "board", route.page === "board")}
+      ${navLink(workspaceHref(circle.id, "calendar"), "Calendar", "calendar", route.page === "calendar")}
+      ${demo ? "" : navLink(pageHref({ page: "public" }), "Public board", "board", false)}
       <p class="nav-label util-label">Utilities</p>
-      ${circle.plugins.filter(plugin => plugin.enabled && (!demo || plugin.id !== "distros")).map(plugin => navLink(appUrl(plugin.id), plugin.name, plugin.icon, utilityId === plugin.id)).join("")}
-      ${navLink("#/directory", "Utility directory", "grid", route.page === "directory")}
+      ${circle.plugins.filter(plugin => plugin.enabled && (!demo || plugin.id !== "distros")).map(plugin => navLink(appUrl(state, plugin.id), plugin.name, plugin.icon, utilityId === plugin.id)).join("")}
+      ${navLink(workspaceHref(circle.id, "directory"), "Utility directory", "grid", route.page === "directory")}
     </nav>
     <div class="sidebar-footer">
-      ${navLink("#/members", "Circle settings", "users", route.page === "members")}
+      ${navLink(workspaceHref(circle.id, "members"), "Circle settings", "users", route.page === "members")}
       <button class="nav-link profile-edit" data-action="user-settings" type="button">${icon("users", 18)}<span>User settings</span></button>
       ${demo ? "" : `<button class="nav-link profile-edit" data-action="edit-profile" type="button">${icon("users", 18)}<span>Edit profile</span></button>`}
-      ${navLink("#/privacy", "Privacy", "lock", route.page === "privacy")}
+      ${navLink(workspaceHref(circle.id, "privacy"), "Privacy", "lock", route.page === "privacy")}
       <div class="profile">
         ${avatar(account.name)}
         <span class="profile-label"><strong>${esc(account.name)}</strong><small>${circle.role === "organizer" ? "Organizer" : "Member"}</small></span>
@@ -100,10 +101,10 @@ function topbar(state) {
   const name = plugin && ["activity", "utility"].includes(route.page) ? plugin.name : pageNames[route.page] ?? "Overview";
   return `<header class="topbar">
     <button class="icon-button menu-toggle" data-action="menu" aria-expanded="false" aria-controls="sidebar" aria-label="Open navigation">${icon("menu", 23)}</button>
-    <div class="breadcrumbs"><a href="#/overview">${esc(circle.name)}</a><span aria-hidden="true">/</span>${entry && plugin ? `<a class="current-crumb" href="${appUrl(plugin.id)}">${esc(name)}</a>` : `<strong>${esc(name)}</strong>`}</div>
+    <div class="breadcrumbs"><a href="${workspaceHref(circle.id, "overview")}">${esc(circle.name)}</a><span aria-hidden="true">/</span>${entry && plugin ? `<a class="current-crumb" href="${appUrl(state, plugin.id)}">${esc(name)}</a>` : `<strong>${esc(name)}</strong>`}</div>
     <div class="top-actions">
       ${demo ? '<a class="demo-tag" href="#/privacy">Demo workspace</a>' : ""}
-      ${circle.role === "organizer" ? `<button class="btn btn-outline invite-button" data-action="invite" aria-label="Invite">${icon("userPlus", 17)}<span>Invite</span></button>` : ""}
+      ${circle.canManage ? `<button class="btn btn-outline invite-button" data-action="invite" aria-label="Invite">${icon("userPlus", 17)}<span>Invite</span></button>` : ""}
       ${route.page === "distros" ? "" : `<button class="btn btn-primary" data-action="new" aria-label="New activity">${icon("plus", 19)}<span class="new-label">New activity</span></button>`}
     </div>
   </header>`;
@@ -146,6 +147,7 @@ function concern(record, plugin) {
   }
   if (plugin.workflow === "pledge") return availability.goalReached ? "Goal reached" : "Pledges open";
   if (plugin.workflow === "signup") {
+    if (availability.closed) return "Signups closed";
     const remaining = availability.remaining;
     return remaining ? remaining + (remaining === 1 ? " spot open" : " spots open") : "Filled";
   }
@@ -162,12 +164,12 @@ function card(state, record) {
       ${category(plugin)}
       ${status ? `<span class="card-status">${esc(status)}</span>` : ""}
     </div>
-    <h3><a href="${activityUrl(record.id)}">${esc(record.title)}</a></h3>
+    <h3><a href="${activityUrl(state, record.id)}">${esc(record.title)}</a></h3>
     <p class="card-blurb">${esc(blurb)}</p>
     <div class="card-footer">
       <span class="card-date">${when ? icon("calendar", 15) + esc(shortDate(when)) + (record.data.time ? " · " + esc(hour(record.data.time)) : "") : esc(plugin.workflow === "lending" ? status : progressText(record, plugin))}</span>
       ${record.progress.mine ? `<span class="card-joined">${icon("check", 15)}${plugin.workflow === "pledge" ? "Pledged" : plugin.workflow === "lending" ? "Borrowing" : "Signed up"}</span>` : ""}
-      <a class="card-link" href="${activityUrl(record.id)}">${plugin.workflow === "slots" ? "View dates" : record.availability.needsHelp ? esc(actionLabel(plugin, record)) : "View details"}</a>
+      <a class="card-link" href="${activityUrl(state, record.id)}">${plugin.workflow === "slots" ? "View dates" : record.availability.needsHelp ? esc(actionLabel(plugin, record)) : "View details"}</a>
     </div>
   </article>`;
 }
@@ -193,7 +195,7 @@ function scheduleRow(state, item) {
   const { date, record, time } = item;
   const plugin = pluginOf(state, record.plugin);
   const metadata = time ? hour(time) + " · " + plugin.singular : plugin.singular;
-  return `<li><a class="schedule-row" href="${activityUrl(record.id)}">
+  return `<li><a class="schedule-row" href="${activityUrl(state, record.id)}">
     <time class="date-stamp" datetime="${esc(date)}"><span>${esc(dateFormat(date, { month: "short" }))}</span><strong>${Number(date.slice(-2))}</strong></time>
     <span class="schedule-copy"><strong>${esc(record.title)}</strong><small>${esc(metadata)}</small></span>
   </a></li>`;
@@ -216,12 +218,12 @@ function overview(state) {
     <div class="hero-content">
       <h1>Welcome, ${esc(firstName)}.</h1>
       <p>Find a way to help or ask your<br class="hero-break"> circle for support.</p>
-      <a class="btn btn-cream" href="#/board">${icon("board", 17)} Explore the aid board</a>
+      <a class="btn btn-cream" href="${workspaceHref(state.circle.id, "board")}">${icon("board", 17)} Explore the aid board</a>
     </div>
   </section>
   <div class="overview-grid">
     <section class="needs" aria-labelledby="needs-heading">
-      <div class="section-heading"><h2 id="needs-heading">Needs a hand</h2><a class="text-link" href="#/board">View all activities</a></div>
+      <div class="section-heading"><h2 id="needs-heading">Needs a hand</h2><a class="text-link" href="${workspaceHref(state.circle.id, "board")}">View all activities</a></div>
       ${needs.length ? cardGrid(state, needs) : empty("hand", "Everything is covered for now.", "Ask for support or offer help by starting an activity.", `<button class="btn btn-outline" data-action="new">${icon("plus", 17)} New activity</button>`)}
     </section>
     <aside class="overview-side">
@@ -229,13 +231,13 @@ function overview(state) {
         <div class="section-heading"><h2 id="coming-heading">Coming up</h2>${icon("calendar", 21)}</div>
         <div class="panel coming-panel">
           ${coming.length ? `<ol class="schedule-list">${coming.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Scheduled activities will appear here.</p>'}
-          <a class="panel-link" href="#/calendar">View calendar</a>
+          <a class="panel-link" href="${workspaceHref(state.circle.id, "calendar")}">View calendar</a>
         </div>
       </section>
       ${conversation ? `<section aria-label="Recent conversation" class="panel update-panel">
         <div class="update-heading">${categoryIcon(conversation, 18)}<h3>Circle conversation</h3></div>
         ${lastMessage ? `<p><strong>${esc(nameOf(state, lastMessage.author))}</strong> · ${esc(lastMessage.body)}</p>` : '<p>Start a conversation with your circle.</p>'}
-        <a class="text-link" href="${appUrl(conversation.id)}">Open messages</a>
+        <a class="text-link" href="${appUrl(state, conversation.id)}">Open messages</a>
       </section>` : ""}
     </aside>
   </div>`;
@@ -281,7 +283,7 @@ function board(state) {
 
 function utility(state) {
   const plugin = pluginOf(state, state.route.id);
-  if (!plugin?.enabled) return empty("grid", "This utility is unavailable.", "Check the utility directory to see what your circle uses.", '<a class="btn btn-outline" href="#/directory">Utility directory</a>');
+  if (!plugin?.enabled) return empty("grid", "This utility is unavailable.", "Check the utility directory to see what your circle uses.", `<a class="btn btn-outline" href="${workspaceHref(state.circle.id, "directory")}">Utility directory</a>`);
   if (plugin.workflow === "chat") return chat(state, plugin);
   return pageHeading(plugin.name, plugin.about, "", categoryIcon(plugin, 25)) +
     filters(state) + `<div id="activity-results">${cardGrid(state, matchingRecords(state), "No " + plugin.name.toLowerCase() + " to show.")}</div>`;
@@ -385,13 +387,13 @@ function commitmentPanel(state, record, plugin) {
 
 function detail(state) {
   const record = recordOf(state, state.route.id);
-  if (!record) return empty("board", "This activity is unavailable.", "", '<a class="btn btn-outline" href="#/board">Return to the aid board</a>');
+  if (!record) return empty("board", "This activity is unavailable.", "", `<a class="btn btn-outline" href="${workspaceHref(state.circle.id, "board")}">Return to the aid board</a>`);
   const plugin = pluginOf(state, record.plugin);
   const related = state.circle.records.filter(item => item.id === record.related || item.related === record.id);
   const fields = plugin.fields.filter(field => record.data[field.id] && !["capacity", "goal"].includes(field.id));
   const isTwoColumns = plugin.workflow !== "list";
   const publication = state.circle.publications?.find(item => item.recordId === record.id);
-  return `<div class="detail-crumb"><a class="text-link" href="${appUrl(plugin.id)}">${esc(plugin.name)}</a><span>/</span><span>Activity details</span></div>
+  return `<div class="detail-crumb"><a class="text-link" href="${appUrl(state, plugin.id)}">${esc(plugin.name)}</a><span>/</span><span>Activity details</span></div>
     <div class="detail-title">
       <div>${category(plugin)}<h1>${esc(record.title)}</h1><p class="quiet">Posted by ${esc(nameOf(state, record.author))}</p></div>
       ${record.canEdit ? `<div class="button-row"><button class="btn btn-outline" data-action="edit" data-id="${esc(record.id)}">Edit activity</button>
@@ -399,7 +401,7 @@ function detail(state) {
     </div>
     ${!demo && record.canPublish ? `<section class="panel detail-panel">
       <h2>Public listing</h2>
-      ${publication ? `<p><a class="text-link" href="#/public-listing/${encodeURIComponent(publication.id)}">View public listing</a></p>` : ""}
+      ${publication ? `<p><a class="text-link" href="${pageHref({ page: "public-listing", id: publication.id })}">View public listing</a></p>` : ""}
       <div class="button-row">
         <button class="btn btn-outline" data-action="publish" data-id="${esc(record.id)}">${publication ? "Edit public listing" : "Publish listing"}</button>
         ${publication ? `<button class="btn btn-outline" data-action="unpublish" data-id="${esc(record.id)}">Unpublish</button>` : ""}
@@ -418,7 +420,7 @@ function detail(state) {
           }).join("")}</dl>` : ""}
           ${!record.description && !fields.length ? '<p class="quiet">No details were added.</p>' : ""}
         </section>
-        ${related.length ? `<section class="panel detail-panel related"><h2>Related activities</h2>${related.map(item => `<a class="related-row" href="${activityUrl(item.id)}">${categoryIcon(pluginOf(state, item.plugin), 17)}${esc(item.title)}</a>`).join("")}</section>` : ""}
+        ${related.length ? `<section class="panel detail-panel related"><h2>Related activities</h2>${related.map(item => `<a class="related-row" href="${activityUrl(state, item.id)}">${categoryIcon(pluginOf(state, item.plugin), 17)}${esc(item.title)}</a>`).join("")}</section>` : ""}
       </div>
       ${commitmentPanel(state, record, plugin)}
     </div>`;
@@ -453,34 +455,34 @@ function chat(state, plugin) {
 }
 
 function directory(state) {
-  const organizer = state.circle.role === "organizer";
+  const { canManage } = state.circle;
   return pageHeading("Utility directory", "Choose the tools your circle uses on its board and calendar.") +
     `<div class="card-grid directory-grid">${state.circle.plugins.filter(plugin => !demo || plugin.id !== "distros").map(plugin => `<article class="panel utility-card">
       ${categoryIcon(plugin, 24)}<h2>${esc(plugin.name)}</h2><p>${esc(plugin.about)}</p>
       <div class="utility-footer">
-        ${plugin.enabled ? `<a class="text-link" href="${appUrl(plugin.id)}">Open utility</a>` : '<span class="quiet">Disabled</span>'}
-        ${organizer ? `<button class="switch" type="button" role="switch" aria-checked="${plugin.enabled}" aria-label="${esc(plugin.name)}" data-action="toggle-plugin" data-id="${esc(plugin.id)}"><span></span></button>` : ""}
+        ${plugin.enabled ? `<a class="text-link" href="${appUrl(state, plugin.id)}">Open utility</a>` : '<span class="quiet">Disabled</span>'}
+        ${canManage ? `<button class="switch" type="button" role="switch" aria-checked="${plugin.enabled}" aria-label="${esc(plugin.name)}" data-action="toggle-plugin" data-id="${esc(plugin.id)}"><span></span></button>` : ""}
       </div>
     </article>`).join("")}</div>`;
 }
 
 function members(state) {
   const { circle, account } = state;
-  const organizer = circle.role === "organizer";
+  const { canManage } = circle;
   return pageHeading("Circle settings", "Manage access to " + circle.name + ".") +
     `<div class="settings-grid">
       <section class="panel detail-panel"><div class="section-heading"><h2>Members</h2>
-        ${organizer ? `<button class="btn btn-outline" data-action="invite">${icon("userPlus", 17)} Invite</button>` : ""}
+        ${canManage ? `<button class="btn btn-outline" data-action="invite">${icon("userPlus", 17)} Invite</button>` : ""}
       </div>
       <ul class="member-list">${circle.members.map(member => `<li class="list-row">
         ${avatar(member.name)}<div class="member-info"><strong>${esc(member.name)}${member.id === account.id ? " (you)" : ""}</strong><small>${member.role === "organizer" ? "Organizer" : "Member"}</small></div>
-        ${organizer && !demo && account.id !== member.id ? `<button class="btn btn-outline" data-action="remove-member" data-id="${esc(member.id)}">Remove</button>` : ""}
+        ${member.canRemove ? `<button class="btn btn-outline" data-action="remove-member" data-id="${esc(member.id)}">Remove</button>` : ""}
       </li>`).join("")}</ul></section>
       <div>
         <section class="panel detail-panel"><div class="section-heading"><h2>Circle details</h2>
-          ${organizer ? '<button class="btn btn-outline" data-action="edit-circle">Edit</button>' : ""}
+          ${canManage ? '<button class="btn btn-outline" data-action="edit-circle">Edit</button>' : ""}
         </div><dl class="activity-fields"><div><dt>Name</dt><dd>${esc(circle.name)}</dd></div><div><dt>Time zone</dt><dd>${esc(circle.timeZone)}</dd></div></dl></section>
-        ${organizer && !demo ? `<section class="panel detail-panel related"><h2>Unused invitations</h2>
+        ${canManage && !demo ? `<section class="panel detail-panel related"><h2>Unused invitations</h2>
           ${circle.invites.length ? `<ul class="member-list">${circle.invites.map(item => `<li class="list-row"><div>
             <strong>${item.role === "organizer" ? "Organizer" : "Member"}</strong><small>Expires ${esc(timestamp(item.expiresAt, circle.timeZone))}</small></div>
             <button class="btn btn-outline" data-action="revoke-invite" data-id="${esc(item.id)}">Revoke</button>
@@ -515,16 +517,16 @@ export function renderPublic({ page, listings, next, loading, error }, signedIn)
   const entries = listings.map(listing => {
     const date = listing.date ? fullDate(listing.date) + (listing.time ? " · " + hour(listing.time) + " local time" : "") : "";
     return `<article class="${detail ? "" : "panel detail-panel"}">
-      ${detail ? "" : `<h2><a class="text-link" href="#/public-listing/${encodeURIComponent(listing.id)}">${esc(listing.title)}</a></h2>`}
+      ${detail ? "" : `<h2><a class="text-link" href="${pageHref({ page: "public-listing", id: listing.id })}">${esc(listing.title)}</a></h2>`}
       ${date ? `<p class="quiet">${esc(date)}</p>` : ""}
       ${listing.summary ? `<p class="preserve">${esc(listing.summary)}</p>` : ""}
     </article>`;
   }).join("");
   return `<div class="account-shell">${brand()}<main id="main" class="account-card panel">
     <nav class="button-row" aria-label="Public pages">
-      <a class="btn btn-link" href="#/public" ${page === "public" ? 'aria-current="page"' : ""}>Public board</a>
-      <a class="btn btn-link" href="#/public-calendar" ${calendar ? 'aria-current="page"' : ""}>Public calendar</a>
-      <a class="btn btn-link" href="#/overview">${signedIn ? "Workspace" : "Sign in"}</a>
+      <a class="btn btn-link" href="${pageHref({ page: "public" })}" ${page === "public" ? 'aria-current="page"' : ""}>Public board</a>
+      <a class="btn btn-link" href="${pageHref({ page: "public-calendar" })}" ${calendar ? 'aria-current="page"' : ""}>Public calendar</a>
+      <a class="btn btn-link" href="${pageHref({ page: "overview" })}">${signedIn ? "Workspace" : "Sign in"}</a>
       <button class="btn btn-link" data-action="user-settings">User settings</button>
     </nav>
     <h1>${esc(title)}</h1>
@@ -541,7 +543,7 @@ export function renderAccount(state) {
     <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
     <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
     <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
-    <a class="btn btn-link" href="#/public">Public board</a>
+    <a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a>
     <button class="btn btn-outline" data-action="user-settings">User settings</button>
     <button class="btn btn-outline" data-action="edit-profile">Edit profile</button>
     <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
@@ -566,6 +568,6 @@ export function renderAccount(state) {
     </form>
     ${setup ? "" : `<button class="btn btn-link" data-action="auth-mode" data-id="${register ? "login" : "register"}">${register ? "Already have an account? Sign in" : "Join with an invite"}</button>`}
     <button class="btn btn-link" data-action="user-settings">User settings</button>
-    ${demo ? "" : '<a class="btn btn-link" href="#/public">Public board</a>'}
+    ${demo ? "" : `<a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a>`}
   </main></div>`;
 }

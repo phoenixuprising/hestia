@@ -2,10 +2,11 @@ require_relative "../../config/application"
 Rails.application.initialize!
 PluginCatalog.prepare!
 
-workspace = Workspace.new(Workspace.empty, "fixture-author", "organizer")
-invalid = lambda do |input, status = 400|
+data = Workspace.empty
+workspace = Workspace.new(data, "fixture-author", "organizer", today: "2027-12-01")
+invalid = lambda do |input, status = 400, actor = workspace|
   begin
-    workspace.change(input)
+    actor.change(input)
     raise "Invalid plaintext input accepted"
   rescue DomainError => error
     raise unless error.status == status
@@ -42,16 +43,42 @@ message = { "operation" => "message.send", "plugin" => "messages", "body" => "Fi
   message.merge("body" => {}), message.merge("id" => SecureRandom.uuid)].each { |input| invalid.call(input) }
 created = workspace.change(record)
 raise "Server did not assign UUID" unless created.fetch(:id).match?(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/)
-view_options = { today: "2027-12-01", member_ids: ["fixture-author"] }
+view_options = { member_ids: ["fixture-author"] }
 stored = workspace.view(**view_options).fetch(:records).first
 raise "Capacity not normalized" unless stored.fetch("data").fetch("capacity") == 2
-raise "Upcoming signup unavailable" unless stored.fetch("availability") == { needsHelp: true, remaining: 2, canSignUp: true }
-past = workspace.view(**view_options.merge(today: "2027-12-02")).fetch(:records).first
-raise "Past signup still available" if past.fetch("availability").fetch(:canSignUp)
+raise "Upcoming signup unavailable" unless stored.fetch("availability") == { needsHelp: true, remaining: 2, closed: false, canSignUp: true }
+past_workspace = Workspace.new(data, "fixture-author", "organizer", today: "2027-12-02")
+past = past_workspace.view(**view_options).fetch(:records).first
+raise "Past signup still available" unless past.fetch("availability") == { needsHelp: false, remaining: 2, closed: true, canSignUp: false }
+signup = { "operation" => "commitment.set", "id" => created[:id], "active" => true }
+invalid.call(signup, 409, past_workspace)
+workspace.change(signup)
+past_workspace.change(signup)
+past_workspace.change(signup.merge("active" => false))
+invalid.call(signup, 409, past_workspace)
+
+train = workspace.change({ "operation" => "record.save", "plugin" => "meal-trains", "title" => "Fixture delivery",
+  "data" => { "date" => "2027-12-01", "endDate" => "2027-12-02" } })
+slot = signup.merge("id" => train[:id], "slot" => "2027-12-01")
+invalid.call(slot, 409, past_workspace)
+workspace.change(slot)
+past_workspace.change(slot)
+past_workspace.change(slot.merge("active" => false))
+invalid.call(slot, 409, past_workspace)
+past_workspace.change(slot.merge("slot" => "2027-12-02"))
 plan = workspace.change(meal.merge("data" => meal["data"].merge("recipe" => "https://example.org")))
 raise "URL not normalized" unless workspace.view(**view_options).fetch(:records).find { |r| r["id"] == plan[:id] }["data"]["recipe"] == "https://example.org/"
 fund = workspace.change({ "operation" => "record.save", "plugin" => "fundraising", "title" => "Fixture fund", "data" => { "goal" => "350.25" } })
 raise "Money not normalized" unless workspace.view(**view_options).fetch(:records).find { |r| r["id"] == fund[:id] }["data"]["goal"] == 35_025
 sent = workspace.change(message)
 raise "Message body missing" unless workspace.view(**view_options).fetch(:messages).find { |m| m["id"] == sent[:id] }["body"] == "Fixture text"
+circle = { "id" => "fixture-circle", "name" => "Fixture circle", "time_zone" => "America/Denver", "role" => "member" }
+store = CircleStore.new(Object.new.tap { |db| def db.execute(*) = [] })
+before_midnight = store.view(circle, "fixture-author", data, now: Time.utc(2026, 12, 1, 6, 59, 59))
+raise "Circle date is not local" unless before_midnight.fetch(:availabilityDate) == "2026-11-30"
+raise "Invalid midnight refresh delay" unless before_midnight.fetch(:availabilityRefreshIn) == 1_000
+before_dst = store.view(circle, "fixture-author", data, now: Time.utc(2026, 3, 8, 8, 59, 59))
+raise "Invalid offset-change refresh delay" unless before_dst.fetch(:availabilityRefreshIn) == 1_000
+after_dst = store.view(circle, "fixture-author", data, now: Time.utc(2026, 3, 8, 9, 0, 0))
+raise "Invalid refresh delay after offset change" unless after_dst.fetch(:availabilityRefreshIn) == 21 * 3_600_000
 puts "Plaintext validation contract passed."

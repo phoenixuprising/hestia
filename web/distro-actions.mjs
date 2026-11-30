@@ -1,8 +1,7 @@
-import { allergens, dateLabel, localClock, moveMeal, needsAt, occurrence, preserveBookedMeals, stillNeeded, validDistroPlan } from "./common/distros.mjs";
-import { canEditContribution, currentDistro, distroAction, distroLink, distroTime, fullDistroDate, slotLabel } from "./distro-views.mjs";
+import { dateLabel } from "./common/distros.mjs";
+import { canEditContribution, currentDistro, distroAction, distroLink, distroTime, fullDistroDate, loadDistroPage, slotLabel } from "./distro-views.mjs";
 import { frame } from "./dialogs.mjs";
 import { esc } from "./views.mjs";
-import { textValue } from "./common/domain.mjs";
 
 const requiredMark = '<span class="distro-required" aria-hidden="true"> *</span>';
 const field = (label, name, value = "", options = "") =>
@@ -17,7 +16,7 @@ const quantityField = (label, name, value, required = false) =>
   field(label + (required ? requiredMark : ""), name, value, 'type="number" min="1" max="10000" step="1"' + (required ? " required" : ""));
 const mealWhen = meal => fullDistroDate(meal.date) + " · " + distroTime(meal.time) + " · " + meal.place;
 const nullableAmount = value => value ? Number(value) : null;
-const planSlot = (slot, index) => `<fieldset class="distro-form-group" data-slot="${esc(slot.id)}">
+const planSlot = (slot, index) => `<fieldset class="distro-form-group" data-slot="${esc(slot.id)}" data-rule="${esc(slot.rule)}">
   <legend>Schedule slot</legend>${field("Start date", "slot-date", slot.date, 'type="date" required min="2000-01-01" max="2199-12-31"' + (index === 0 ? " autofocus" : ""))}
   ${field("Time", "slot-time", slot.time, 'type="time" required')}
   ${field("Location", "slot-place", slot.place, 'maxlength="140" required')}
@@ -32,30 +31,19 @@ function dialogForm(title, operation, fields, submit, description = "", id = "")
     </div></form>`, description);
 }
 
-function slugFor(title, entries) {
-  const base = title.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 85).replace(/-$/, "") || "community-meal";
-  const used = new Set(entries.map(entry => entry.plan?.slug));
-  if (!used.has(base)) return base;
-  let suffix = 2;
-  while (used.has(base + "-" + suffix)) suffix++;
-  return base + "-" + suffix;
-}
-
 function slotValues(form, rule) {
-  return [...form.querySelectorAll("[data-slot]")].map(row => ({
-    id: row.dataset.slot, rule, date: row.querySelector('[name="slot-date"]').value,
+  return [...form.querySelectorAll("[data-slot]:not([disabled])")].map(row => ({
+    id: row.dataset.slot || undefined,
+    rule: row.dataset.rule || rule,
+    date: row.querySelector('[name="slot-date"]').value,
     time: row.querySelector('[name="slot-time"]').value,
-    place: textValue(row.querySelector('[name="slot-place"]').value, 140, "Location", true)
+    place: row.querySelector('[name="slot-place"]').value
   }));
 }
 
 function scheduleForm(state, entry) {
-  const clock = localClock(entry?.plan.zone || state.circle.timeZone);
-  const slots = entry?.plan.slots ?? [{ id: crypto.randomUUID(), date: clock.date, time: "15:00", place: "" }];
+  const slots = entry?.plan.slots ?? [{ date: state.circle.availabilityDate, time: "15:00", place: "" }];
   const rule = slots[0].rule ?? "weekly";
-  const publish = state.circle.role === "organizer" ?
-    `<label class="distro-check"><input name="publish" type="checkbox" ${entry?.public ? "checked" : ""}>
-    Publish the name, schedule, and locations and allow guests to sign up.</label>` : "";
   const picker = entry ? `<input name="rule" type="hidden" value="${esc(rule)}">` :
     `<label class="field"><span>Schedule</span><select name="rule" data-distro-input="rule">${Object.entries(rules).map(([id, label]) =>
       `<option value="${id}" ${id === rule ? "selected" : ""}>${label}</option>`).join("")}</select></label>`;
@@ -66,8 +54,42 @@ function scheduleForm(state, entry) {
     field("Distro name", "title", entry?.plan.title, 'required maxlength="110" autofocus') + picker +
     `<p class="quiet" data-monthly-note ${rule === "monthly" ? "" : "hidden"}>Shorter months use their last day.</p>
     <div class="form-stack" data-distro-slots>${slots.map(planSlot).join("")}</div>
-    <div data-add-slot ${rule === "weekly" ? "" : "hidden"}>${distroAction("add-slot", "Add another weekly slot")}</div>` + publish,
+    <div data-add-slot ${rule === "weekly" ? "" : "hidden"}>${distroAction("add-slot", "Add another weekly slot")}</div>`,
     entry ? "Save changes" : "Create distro", description, entry?.id);
+}
+
+function publicationForm(entry) {
+  const published = entry.public;
+  const active = new Set((published?.slots ?? entry.plan.slots).map(slot => slot.id));
+  const available = new Map(entry.plan.slots.map(slot => [slot.id, slot]));
+  for (const slot of published?.slots ?? []) available.set(slot.id, slot);
+  const slots = [...available.values()].map(slot => {
+    const included = active.has(slot.id);
+    const location = published?.slots.some(item => item.id === slot.id) ? slot.place : "";
+    return `<div data-public-slot>
+      <label class="distro-check"><input type="checkbox" data-distro-input="include-public-slot" ${included ? "checked" : ""}>
+        Publish ${esc(rules[slot.rule].toLowerCase())} slot starting ${esc(fullDistroDate(slot.date))}</label>
+      <fieldset class="distro-form-group" data-slot="${esc(slot.id)}" data-rule="${esc(slot.rule)}" ${included ? "" : "hidden disabled"}>
+        <legend>Public schedule slot</legend>
+        ${field("Start date", "slot-date", slot.date, 'type="date" required min="2000-01-01" max="2199-12-31"')}
+        ${field("Time", "slot-time", slot.time, 'type="time" required')}
+        ${field("Public location", "slot-place", location, 'maxlength="140" required')}
+      </fieldset></div>`;
+  }).join("");
+  return dialogForm(published ? "Edit public schedule" : "Publish schedule", "publish",
+    field("Public distro name", "title", published?.title, 'required maxlength="110" autofocus') + slots,
+    "Publish schedule", "Anyone can see the name, times, and locations entered here.", entry.id);
+}
+
+function moveForm(entry, meal, publicMove = false) {
+  const title = publicMove ? "Move public meal" : entry.public ? "Move private meal" : "Move this meal";
+  const operation = publicMove ? "move-public" : "move";
+  return dialogForm(title, operation,
+    field("New date", "date", meal.date, 'required type="date" min="2000-01-01" max="2199-12-31" autofocus') +
+    field("New time", "time", meal.time, 'required type="time"') +
+    field(publicMove ? "Public location" : "Location", "place", meal.place, 'required maxlength="140"'),
+    "Move meal", publicMove ? "The new date, time, and location will appear on the public meal page." :
+      "Existing signups stay attached to this meal.", entry.id);
 }
 
 function needsForm(entry, meal, publicCircle) {
@@ -78,14 +100,14 @@ function needsForm(entry, meal, publicCircle) {
     <fieldset class="distro-form-group" data-select-schedules hidden disabled><legend>Schedules</legend>
       ${slots.map(slot => `<label class="distro-check"><input type="checkbox" name="repeat-slot" value="${esc(slot.id)}">
         ${esc(slotLabel(slot))} · ${esc(slot.place)}</label>`).join("")}
-      ${field("End date", "ends", "", 'type="date" min="' + localClock(entry.plan.zone).date + '"')}</fieldset>` : "";
+      ${field("End date", "ends", "", 'type="date" min="' + entry.today + '"')}</fieldset>` : "";
   return dialogForm("Add a need", "need", fieldType() + field("Item" + requiredMark, "name", "", 'required maxlength="120" autofocus') +
     quantityField("Amount needed", "amount", "") + field("Unit", "unit", "", 'maxlength="40"') + repeat +
     (entry.public && !publicCircle ? '<label class="distro-check"><input type="checkbox" name="publish"> Show this need on the public distro page.</label>' : ""),
     "Post need", mealWhen(meal));
 }
 
-function allergenPicker(details) {
+function allergenPicker(details, allergens) {
   return `<fieldset class="distro-form-group" data-allergens><legend>Allergens</legend><div class="distro-allergens">
     ${field('<span class="sr-only">Filter allergens</span>', "allergen-filter", "", 'type="search" placeholder="Search allergens" autocomplete="off" data-distro-input="allergens" aria-controls="distro-allergen-options" aria-expanded="false"')}
     <div id="distro-allergen-options" class="distro-allergen-options" hidden>
@@ -102,12 +124,12 @@ function contributionForm(entry, meal, need, item, publicPage, guest) {
   const details = item?.details ?? {};
   const type = need?.type ?? item?.type ?? "food";
   const nameField = need ? "" : field("Item" + requiredMark, "name", details.name, 'required maxlength="120" autofocus');
-  const amount = need?.amount ? stillNeeded(entry, meal, need, item?.id) : null;
+  const amount = need?.amount ? need.remaining ?? null : null;
   const remaining = amount !== null && !item ? `<p><strong>${esc([amount, need.details.unit, "still needed"].filter(Boolean).join(" "))}</strong></p>` : "";
   const units = need?.details.unit ? `<p class="quiet">Unit · ${esc(need.details.unit)}</p>` :
     field("Unit", "unit", details.unit, 'maxlength="40"');
   const food = `<div class="form-stack" data-food-fields ${type === "food" ? "" : "hidden"}>
-    <label class="field"><span>Ingredients</span><textarea name="ingredients" rows="3" maxlength="1200">${esc(details.ingredients)}</textarea></label>${allergenPicker(details)}</div>`;
+    <label class="field"><span>Ingredients</span><textarea name="ingredients" rows="3" maxlength="1200">${esc(details.ingredients)}</textarea></label>${allergenPicker(details, entry.allergens)}</div>`;
   const publicChoice = !publicPage && entry.public ? `<label class="distro-check"><input type="checkbox" name="publish" ${item?.public ? "checked" : ""}>Show these item details on the public distro page.</label>` : "";
   const cancel = item ? distroAction("cancel-item", "Cancel signup", item.id, "Cancel signup for " + details.name, "btn-link") : "";
   const guestHelp = guest && !item ? '<p class="quiet">No account or email is required. Save the private link after signing up to edit or cancel your contribution.</p>' : "";
@@ -129,24 +151,25 @@ function collaboratorsForm(state, entry) {
 
 export function createDistroHandlers({ state, request, change, render, navigate, selectCircle, showModal, closeModal, note, run }) {
   const lookup = id => state.circle.distros?.find(entry => entry.id === id);
-  async function savePlan(entry, plan, publish, id = entry?.id || crypto.randomUUID()) {
-    const slots = plan.slots.map(slot => slot.id);
-    if (!validDistroPlan(plan, slots)) throw new Error("Check the distro name, dates, times and locations.");
-    await change("distro.save", { id, revision: entry?.revision ?? 0, slots, plan, public: publish ? plan : null });
-  }
+  const refresh = () => (state.distroPublic || state.route.entryId) ?
+    loadDistroPage(state, request, render, { refresh: true }) : undefined;
   const done = message => { closeModal(); render(); note(message); };
-  const routeTo = href => navigate(href.slice(2));
+  const routeToMeal = (entryId, target, publicCircle) => navigate({
+    page: publicCircle ? "public-distro" : "distros", circleId: publicCircle || state.circle.id, entryId, target
+  });
   function sharedFields(context, item) {
     return { id: context.entry.id, entry: item, meal: context.meal.id, slot: context.meal.slot, date: context.meal.date };
   }
   async function send(context, operation, fields, details, publish = false) {
+    let result;
     if (context.publicCircle) {
       const path = "/api/public-distros/" + encodeURIComponent(context.publicCircle) + "/" + encodeURIComponent(context.entry.id);
-      const result = await request(path, { operation, ...fields, public: details });
-      state.distroPublic.entry = result.distro;
-      return result;
+      result = await request(path, { operation, ...fields, public: details });
+    } else {
+      result = await change(operation, { ...fields, details, public: publish ? details : undefined });
     }
-    return change(operation, { ...fields, details, public: publish ? details : undefined });
+    await refresh();
+    return result;
   }
   function openContribution(id, edit = false) {
     const context = currentDistro(state);
@@ -154,22 +177,32 @@ export function createDistroHandlers({ state, request, change, render, navigate,
     const { entry, meal, publicCircle } = context;
     const item = edit ? entry.contributions.find(row => row.id === id) : null;
     if (edit && (!item?.details || !canEditContribution(item, state.route.guestEdit))) return;
-    const need = (item?.need || !edit && id) ? needsAt(entry, meal).find(row => row.id === (item?.need || id)) : null;
-    if (!edit && id && (!need || stillNeeded(entry, meal, need) === 0)) return;
+    const need = edit ? entry.needs.find(row => row.id === item.need) : entry.mealNeeds.find(row => row.id === id);
+    if (!edit && (!entry.openForSignups || id && !need?.canClaim)) return;
     showModal(contributionForm(entry, meal, need, item, Boolean(publicCircle), !state.account));
   }
   const action = {
     "distro-new"() {
-      if (state.route.page === "distros" && !state.route.slug && state.circle?.role === "organizer") showModal(scheduleForm(state));
+      if (state.route.page === "distros" && !state.route.entryId && state.circle?.canManage) showModal(scheduleForm(state));
     },
     "distro-edit"(button) {
       const entry = lookup(button.dataset.id);
-      if (entry?.creator === state.account.id) showModal(scheduleForm(state, entry));
+      if (entry?.canManage) showModal(scheduleForm(state, entry));
+    },
+    "distro-publish"(button) {
+      const entry = lookup(button.dataset.id);
+      if (entry?.canPublishSchedule) showModal(publicationForm(entry));
+    },
+    "distro-unpublish"(button) {
+      const entry = lookup(button.dataset.id);
+      if (!entry?.canPublishSchedule || !entry.public) return;
+      showModal(dialogForm("Unpublish this schedule?", "unpublish", "", "Unpublish",
+        "The public schedule and guest signups will be unavailable.", entry.id));
     },
     "distro-add-slot"(button) {
       const rows = button.closest("form").querySelector("[data-distro-slots]");
       if (rows.children.length >= 14) return note("A distro can have up to fourteen schedule slots.", true);
-      rows.insertAdjacentHTML("beforeend", planSlot({ id: crypto.randomUUID(), date: "", time: "15:00", place: "" }, rows.children.length));
+      rows.insertAdjacentHTML("beforeend", planSlot({ date: "", time: "15:00", place: "" }, rows.children.length));
       rows.lastElementChild.querySelector("input").focus();
     },
     "distro-remove-slot"(button) {
@@ -182,9 +215,11 @@ export function createDistroHandlers({ state, request, change, render, navigate,
     "distro-move"() {
       const { entry, meal, canManage } = currentDistro(state);
       if (!canManage || !meal) return;
-      showModal(dialogForm("Move this meal", "move", field("New date", "date", meal.date, 'required type="date" min="2000-01-01" max="2199-12-31" autofocus') +
-        field("New time", "time", meal.time, 'required type="time"') + field("Location", "place", meal.place, 'required maxlength="140"'),
-        "Move meal", "Existing signups stay attached. The change will be shown on this meal’s page.", entry.id));
+      showModal(moveForm(entry, meal));
+    },
+    "distro-move-public"() {
+      const { entry } = currentDistro(state);
+      if (entry?.canPublishSchedule && entry.publicMeal) showModal(moveForm(entry, entry.publicMeal, true));
     },
     "distro-collaborators"() {
       const { entry, canManage } = currentDistro(state);
@@ -192,12 +227,12 @@ export function createDistroHandlers({ state, request, change, render, navigate,
     },
     "distro-need"() {
       const { entry, meal, publicCircle } = currentDistro(state);
-      if (state.account && meal) showModal(needsForm(entry, meal, publicCircle));
+      if (entry?.canPostNeed && meal) showModal(needsForm(entry, meal, publicCircle));
     },
     "distro-stop-need"(button) {
-      const { entry, canManage } = currentDistro(state);
-      const need = entry?.needs.find(row => row.id === button.dataset.id);
-      if (!need || !(canManage || need.mine)) return;
+      const { entry } = currentDistro(state);
+      const need = entry?.mealNeeds.find(row => row.id === button.dataset.id);
+      if (!need?.canStop) return;
       showModal(dialogForm("Stop repeating " + need.details.name + "?", "stop-need", "", "Stop repeating",
         "Existing contributions stay on their meals.", need.id));
     },
@@ -212,8 +247,8 @@ export function createDistroHandlers({ state, request, change, render, navigate,
         await selectCircle(publicCircle, false);
         const workspace = lookup(entry.id);
         const original = workspace?.contributions.find(row => row.id === item.id && row.mine);
-        if (!original || !occurrence(workspace.plan, original.meal)) throw new Error("This signup is no longer available.");
-        routeTo(distroLink(workspace, { target: original.meal }));
+        if (!original) throw new Error("This signup is no longer available.");
+        await routeToMeal(workspace.id, original.meal);
         openContribution(item.id, true);
       }, button);
     },
@@ -242,31 +277,53 @@ export function createDistroHandlers({ state, request, change, render, navigate,
   const forms = {
     async "distro-save"(form, values) {
       const entry = form.dataset.id ? lookup(form.dataset.id) : null;
-      const title = textValue(values.title, 110, "Distro name", true);
-      const slots = slotValues(form, values.rule);
-      const base = entry?.plan ?? { slug: slugFor(title, state.circle.distros ?? []),
-        key: 10_000 + crypto.getRandomValues(new Uint32Array(1))[0] % 800_000_000, zone: state.circle.timeZone, moves: {} };
-      const plan = { ...(entry ? preserveBookedMeals(entry, base, slots) : { ...base, slots }), title };
-      const publish = state.circle.role === "organizer" ? values.publish === "on" : Boolean(entry?.public);
-      const id = entry?.id || crypto.randomUUID();
-      await savePlan(entry, plan, publish, id);
+      const result = await change("distro.schedule", {
+        id: entry?.id, revision: entry?.revision ?? 0, title: values.title, slots: slotValues(form, values.rule)
+      });
       closeModal();
-      if (!entry) routeTo(distroLink({ id, plan }));
-      else render();
+      if (entry) {
+        await refresh();
+        render();
+      } else {
+        await routeToMeal(result.id);
+      }
       note(entry ? "Distro schedule updated." : "Distro created.");
     },
     async "distro-move"(_form, values) {
       const { entry, meal, canManage } = currentDistro(state);
       if (!canManage || !meal) return;
-      const place = textValue(values.place, 140, "Location", true);
-      const plan = moveMeal(entry.plan, meal, { date: values.date, time: values.time, place });
-      await savePlan(entry, plan, Boolean(entry.public));
+      const { date, time, place } = values;
+      await change("distro.move", { id: entry.id, revision: entry.revision, meal: meal.id, date, time, place });
       closeModal();
-      routeTo(distroLink(entry, { target: meal.id }));
+      await routeToMeal(entry.id, meal.id);
       note("Meal moved. Existing signups are still attached.");
+    },
+    async "distro-move-public"(_form, values) {
+      const { entry } = currentDistro(state);
+      if (!entry?.canPublishSchedule || !entry.publicMeal) return;
+      const { date, time, place } = values;
+      await change("distro.move-public", { id: entry.id, revision: entry.revision,
+        meal: entry.publicMeal.id, date, time, place });
+      await refresh();
+      done("Public meal moved.");
+    },
+    async "distro-publish"(form, values) {
+      const entry = lookup(form.dataset.id);
+      if (!entry?.canPublishSchedule) return;
+      await change("distro.publish", { id: entry.id, revision: entry.revision, title: values.title, slots: slotValues(form) });
+      await refresh();
+      done("Public schedule saved.");
+    },
+    async "distro-unpublish"(form) {
+      const entry = lookup(form.dataset.id);
+      if (!entry?.canPublishSchedule) return;
+      await change("distro.unpublish", { id: entry.id, revision: entry.revision });
+      await refresh();
+      done("Schedule unpublished.");
     },
     async "distro-collaborators"(form) {
       await change("distro.collaborators", { id: form.dataset.id, members: new FormData(form).getAll("member") });
+      await refresh();
       done("Collaborators updated.");
     },
     async "distro-need"(form, values) {
@@ -274,9 +331,8 @@ export function createDistroHandlers({ state, request, change, render, navigate,
       const repeated = values.repeat === "selected";
       const slots = repeated ? new FormData(form).getAll("repeat-slot") : undefined;
       if (repeated && !slots.length) throw new Error("Select at least one schedule.");
-      const fields = { ...sharedFields(context, crypto.randomUUID()), type: values.type, amount: nullableAmount(values.amount), slots };
-      const details = { name: textValue(values.name, 120, "Item", true), unit: textValue(values.unit, 40, "Unit"),
-        starts: repeated ? localClock(context.entry.plan.zone).date : null, ends: repeated && values.ends ? values.ends : null };
+      const fields = { ...sharedFields(context, crypto.randomUUID()), type: values.type, amount: nullableAmount(values.amount), slots, startToday: repeated };
+      const details = { name: values.name, unit: values.unit, ends: repeated && values.ends ? values.ends : null };
       await send(context, "distro.need", fields, details, values.publish === "on");
       done(repeated ? "Repeating need posted." : "Need posted.");
     },
@@ -289,25 +345,25 @@ export function createDistroHandlers({ state, request, change, render, navigate,
       const context = currentDistro(state);
       const { entry, meal } = context;
       const item = form.dataset.id ? entry.contributions.find(row => row.id === form.dataset.id) : null;
-      const need = needsAt(entry, meal).find(row => row.id === values.need);
+      const need = (item ? entry.needs : entry.mealNeeds).find(row => row.id === values.need);
       const id = item?.id || crypto.randomUUID();
       const type = need?.type || values.type;
       const quantity = nullableAmount(values.quantity);
-      const details = { name: need?.details.name ?? textValue(values.name, 120, "Item", true),
-        unit: need?.details.unit || textValue(values.unit, 40, "Unit"),
-        ingredients: type === "food" ? textValue(values.ingredients, 1200, "Ingredients") : "",
+      const details = { name: need?.details.name ?? values.name,
+        unit: need?.details.unit || values.unit,
+        ingredients: type === "food" ? values.ingredients : "",
         allergens: type === "food" ? new FormData(form).getAll("allergen") : [],
-        other: type === "food" && values["has-other"] ? textValue(values.other, 120, "Other allergen") : "" };
+        other: type === "food" && values["has-other"] ? values.other : "" };
       const result = await send(context, "distro.contribution", { ...sharedFields(context, id), type, quantity,
         need: need?.id || item?.need || undefined, token: state.route.guestEdit?.token }, details, values.publish === "on");
       let message = item ? "Contribution updated." : "You’re signed up.";
       const current = currentDistro(state);
-      const remaining = need && stillNeeded(current.entry, current.meal, need);
-      if (need) message += remaining ? " " + [remaining, need.details.unit, "still needed."].filter(Boolean).join(" ") : " " + need.details.name + " is covered.";
+      const remaining = need && current.entry?.mealNeeds?.find(row => row.id === need.id)?.remaining;
+      if (typeof remaining === "number") message += remaining ? " " + [remaining, need.details.unit, "still needed."].filter(Boolean).join(" ") : " " + need.details.name + " is covered.";
       if (!result.editToken) return done(message);
       render();
-      const url = location.origin + location.pathname + distroLink(entry, { publicCircle: context.publicCircle, target: meal.id }) +
-        "?edit=" + encodeURIComponent(id + "." + result.editToken);
+      const url = new URL(distroLink(entry, { publicCircle: context.publicCircle, target: meal.id }), location.origin);
+      url.hash = new URLSearchParams({ edit: id + "." + result.editToken });
       showModal(frame("You’re signed up", `<div class="form-stack"><p>${esc(message)}</p>
         ${field("Private edit link", "link", url, "readonly autofocus")}
         <div class="dialog-actions">${distroAction("copy-link", "Copy link")}<button class="btn btn-primary" data-action="close">Done</button></div>
@@ -316,7 +372,7 @@ export function createDistroHandlers({ state, request, change, render, navigate,
     async "distro-cancel-item"(form) {
       const context = currentDistro(state);
       await send(context, "distro.cancel", { id: context.entry.id, entry: form.dataset.id, token: state.route.guestEdit?.token });
-      if (state.route.guestEdit) routeTo(distroLink(context.entry, { publicCircle: context.publicCircle, target: context.meal.id }));
+      if (state.route.guestEdit) await routeToMeal(context.entry.id, context.meal.id, context.publicCircle);
       done("Signup canceled.");
     }
   };
@@ -330,11 +386,15 @@ export function updateDistroInputs(input) {
     const food = form.querySelector("[data-food-fields]");
     if (food) food.hidden = input.value !== "food";
   }
+  if (input.dataset.distroInput === "include-public-slot") {
+    const slot = input.closest("[data-public-slot]").querySelector("[data-slot]");
+    slot.hidden = slot.disabled = !input.checked;
+  }
   if (input.dataset.distroInput === "rule") {
     form.querySelector("[data-add-slot]").hidden = input.value !== "weekly";
     form.querySelector("[data-monthly-note]").hidden = input.value !== "monthly";
     if (input.value !== "weekly") {
-      for (const extra of [...form.querySelectorAll("[data-slot]")].slice(1)) extra.remove();
+      for (const extra of [...form.querySelectorAll("[data-slot]:not([disabled])")].slice(1)) extra.remove();
     }
   }
   if (input.dataset.distroInput === "repeat") {

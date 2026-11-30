@@ -41,8 +41,9 @@ function checkVersion(html) {
 
 async function checkLinks(output) {
   const home = await readFile(path.join(root, output, "index.html"), "utf8");
-  assert.match(home, /href="\.\/docs\/index.html">Documentation<\/a>/);
-  assert.match(home, /href="\.\/docs\/ai.html">AI usage<\/a>/);
+  const docsRoot = output === "dist" ? "./docs/" : "/docs/";
+  assert.ok(home.includes(`href="${docsRoot}index.html">Documentation</a>`));
+  assert.ok(home.includes(`href="${docsRoot}ai.html">AI usage</a>`));
   checkVersion(home);
   for (const name of pages) {
     const html = await readFile(path.join(root, output, "docs", name + ".html"), "utf8");
@@ -177,7 +178,7 @@ test("production documentation has semantic public HTML and working relative/dee
   assert.doesNotMatch(ai, /are being brought|already been corrected|zero retention|never stored by|opt-in only/i);
 });
 
-test("Rails serves every documentation page without sign-in and rejects missing docs", { timeout: 30000 }, async t => {
+test("Rails serves public documentation and canonical application URLs", { timeout: 30000 }, async t => {
   await mkdir(path.join(root, "tmp"), { recursive: true });
   const dir = await mkdtemp(path.join(root, "tmp", "public-docs-"));
   let server;
@@ -207,6 +208,27 @@ test("Rails serves every documentation page without sign-in and rejects missing 
     assert.equal(response.status, 404, route);
     await response.text();
   }
+  const circleId = "11568fb4-700d-40c3-aa75-42ff9fe5efaa";
+  const entryId = "c211cb7f-860f-46a0-9d16-a3d62ff80bf4";
+  const target = "36f5fbe0-2cb5-40bc-ac31-a13814e22251.16773";
+  for (const [path, route] of [
+    ["/public", { page: "public" }],
+    [`/circles/${circleId}/activities/${entryId}`, { page: "activity", circleId, id: entryId }],
+    [`/public/distros/${circleId}/${entryId}/meals/${target}`, { page: "public-distro", circleId, entryId, target }],
+    [`/circles/${circleId}/distros/${entryId}/calendar/2027-04`, { page: "distros", circleId, entryId, calendar: true, target: "2027-04" }]
+  ]) {
+    const response = await get(origin + path, { redirect: "manual" });
+    const html = await response.text();
+    assert.equal(response.status, 200, path);
+    assert.match(response.headers.get("content-type"), /text\/html/);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+    assert.deepEqual(JSON.parse(html.match(/data-route="([^"]+)"/)[1].replaceAll("&quot;", '"')), route);
+    await checkStylesheet(response, html);
+  }
+  const missingRoute = await get(origin + `/circles/${circleId}/unknown-page`);
+  assert.equal(missingRoute.status, 404);
+  await missingRoute.text();
   const session = await get(origin + "/api/session").then(response => response.json());
   assert.equal(session.account, null);
   assert.equal(session.needsSetup, true);
