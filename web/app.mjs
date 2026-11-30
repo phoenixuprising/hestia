@@ -1,11 +1,14 @@
 import { request } from "./request.mjs";
+import { pageHref } from "./routes.mjs";
+import { todayIn } from "./common/display.mjs";
 import { demo } from "./config.mjs";
 import { brand, cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs";
 import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, profileForm, publicationForm, userSettings } from "./dialogs.mjs";
 import { createDistroHandlers, filterDistroAllergens, updateDistroInputs } from "./distro-actions.mjs";
-import { renderDistros } from "./distro-views.mjs";
+import { loadDistroPage, renderDistros } from "./distro-views.mjs";
 
 const app = document.querySelector("#app");
+const initialRoute = app.dataset.route ? JSON.parse(app.dataset.route) : { page: "overview" };
 const modal = document.querySelector("#modal");
 const toast = document.querySelector("#toast");
 const state = {
@@ -15,6 +18,8 @@ const state = {
 };
 let working = false;
 let toastTimeout;
+let availabilityRefreshAt = Infinity;
+let refreshingCircle = false;
 
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.has("invite")) {
@@ -40,58 +45,64 @@ function rememberedCircle() {
   }
 }
 
+function updateCircle(circle) {
+  state.circle = circle;
+  availabilityRefreshAt = performance.now() + (circle?.availabilityRefreshIn ?? Infinity);
+}
+
 function applySession(session) {
   state.account = session.account;
   state.circles = session.circles;
   state.needsSetup = session.needsSetup;
-  if (!state.account) state.circle = null;
+  if (!state.account) updateCircle(null);
 }
 
 function pathFor(action = "") {
   return "/api/circles/" + encodeURIComponent(state.circle.id) + (action ? "/" + action : "");
 }
 
-function handleRoute() {
-  const [fragment, query] = location.hash.slice(2).split("?");
-  const parts = fragment.split("/");
-  const [page = "", id = ""] = parts;
-  const oldPage = state.route.page;
-  const oldId = state.route.id;
-  if (location.hash === "#main") return;
-  const publicDistro = !demo && ["public-distro", "public-distro-calendar"].includes(page);
-  const privateDistro = !demo && (["distros", "distro-calendar"].includes(page) || page === "utility" && id === "distros");
-  state.distroPublic = publicDistro ? { loading: true } : null;
-  const publicRoute = !demo && ["public", "public-calendar", "public-listing"].includes(page);
-  state.publicPage = publicRoute ? { page, id, listings: [], next: null, loading: false, error: "" } : null;
+function currentRoute() {
+  if (!demo) return history.state?.route ?? initialRoute;
+  const [page, id] = location.hash.slice(2).split("/");
   const valid = ["overview", "board", "calendar", "utility", "activity", "directory", "members", "privacy"].includes(page);
-  if (publicDistro) {
-    const [editId, token] = (new URLSearchParams(query).get("edit") || "").split(".");
-    state.route = { page, id, circleId: id, entryId: parts[2], slug: parts[3], target: parts[4] ?? "",
-      calendar: page === "public-distro-calendar",
-      guestEdit: /^[a-f0-9-]{36}$/.test(editId) && /^[A-Za-z0-9_-]{43}$/.test(token) ? { id: editId, token } : null };
-  } else {
-    state.route = privateDistro ? { page: "distros", id, slug: page === "utility" ? "" : id,
-      target: parts[2] ?? "", calendar: page === "distro-calendar" } : { page: valid ? page : "overview", id };
-  }
-  if (oldPage !== state.route.page || oldId !== id) {
+  return { page: valid ? page : "overview", id };
+}
+
+function handleRoute(route = currentRoute()) {
+  const previous = state.route;
+  const { page, id } = route;
+  const publicDistro = page === "public-distro";
+  state.distroPublic = publicDistro ? { loading: true } : null;
+  const publicRoute = ["public", "public-calendar", "public-listing"].includes(page);
+  state.publicPage = publicRoute ? { page, id, listings: [], next: null, loading: false, error: "" } : null;
+  const [editId, token] = publicDistro ? (new URLSearchParams(location.hash.slice(1)).get("edit") ?? "").split(".") : [];
+  const guestEdit = /^[a-f0-9-]{36}$/.test(editId) && /^[A-Za-z0-9_-]{43}$/.test(token) ? { id: editId, token } : null;
+  state.route = { ...route, guestEdit };
+  if (["page", "id", "circleId", "entryId", "target", "calendar"].some(key => previous[key] !== route[key])) {
     state.query = "";
     window.scrollTo(0, 0);
   }
   closeMenu();
   closeModal();
-  if (publicDistro) loadPublicDistro();
-  else if (publicRoute) loadPublicPage();
-  else render();
-  if (publicDistro || privateDistro) document.querySelector("#main")?.focus();
+  if (publicDistro) return loadPublicDistro();
+  if (publicRoute) return loadPublicPage();
+  const circleId = route.circleId ?? preferredCircleId();
+  if (state.account && circleId && state.circle?.id !== circleId) return loadWorkspace(state.route, circleId);
+  return renderPrivateRoute();
 }
 
-function navigate(path) {
-  const hash = "#/" + path;
-  if (location.hash === hash) render();
-  else {
-    history.pushState(null, "", hash);
-    handleRoute();
-  }
+function navigate(route) {
+  const href = pageHref(route);
+  const current = demo ? location.hash : location.pathname + location.search + location.hash;
+  if (current !== href) history.pushState({ route }, "", href);
+  return handleRoute(route);
+}
+
+function renderPrivateRoute() {
+  const { page, entryId } = state.route;
+  const result = page === "distros" && entryId && state.circle ? loadDistroPage(state, request, render) : render();
+  if (page === "distros") document.querySelector("#main")?.focus();
+  return result;
 }
 
 function render() {
@@ -101,21 +112,9 @@ function render() {
 }
 
 async function loadPublicDistro() {
-  const page = state.distroPublic;
-  try {
-    const { circleId, entryId } = state.route;
-    if (!entryId) throw new Error("Distro not found.");
-    render();
-    page.entry = await request("/api/public-distros/" + encodeURIComponent(circleId) + "/" + encodeURIComponent(entryId));
-  } catch (error) {
-    page.error = error.message;
-  } finally {
-    page.loading = false;
-    if (state.distroPublic === page) {
-      render();
-      document.querySelector("#main")?.focus();
-    }
-  }
+  const route = state.route;
+  await loadDistroPage(state, request, render);
+  if (state.route === route) document.querySelector("#main")?.focus();
 }
 
 async function loadPublicPage() {
@@ -188,32 +187,51 @@ function closeModal() {
   if (modal.open) modal.close();
 }
 
-async function selectCircle(id, reset = true) {
-  state.circle = id ? await request("/api/circles/" + encodeURIComponent(id)) : null;
+async function selectCircle(id, reset = true, expectedRoute) {
+  const circle = id ? await request("/api/circles/" + encodeURIComponent(id)) : null;
+  if (expectedRoute && state.route !== expectedRoute) return;
+  updateCircle(circle);
   rememberCircle(id);
   state.filter = "all";
   state.month = "";
   state.day = "";
-  if (reset) navigate("overview");
+  if (reset) return navigate({ page: "overview", circleId: id });
+}
+
+function preferredCircleId() {
+  return (state.circles.find(circle => circle.id === rememberedCircle()) ?? state.circles[0])?.id;
+}
+
+async function loadWorkspace(route, circleId) {
+  app.innerHTML = '<main id="main" class="boot"><p role="status">Loading workspace…</p></main>';
+  try {
+    await selectCircle(circleId, false, route);
+  } catch (error) {
+    if (state.route === route) {
+      app.innerHTML = error.status === 404 ? '<main id="main" class="boot"><p>This circle is unavailable.</p><a href="/">Open Hestia</a></main>' :
+        '<main id="main" class="boot"><p>Hestia could not open. Reload to try again.</p></main>';
+    }
+    return;
+  }
+  if (state.route === route) return renderPrivateRoute();
 }
 
 async function fillFromSession(session, initial = false) {
   applySession(session);
-  const fallback = state.circles.find(circle => circle.id === rememberedCircle()) ?? state.circles[0];
-  await selectCircle(session.selectedCircle ?? fallback?.id, !initial);
-  if (initial) handleRoute();
+  if (initial) await handleRoute();
+  else await selectCircle(session.selectedCircle ?? preferredCircleId());
   if (state.account && state.inviteCode && !demo) showModal(acceptInvite(state.inviteCode));
 }
 
 async function change(operation, values) {
   const result = await request(pathFor("change"), { operation, ...values });
-  state.circle = result.circle;
+  updateCircle(result.circle);
   return result;
 }
 
 async function circleSetting(action, input) {
   const result = await request(pathFor(action), input);
-  state.circle = result.circle;
+  updateCircle(result.circle);
   return result;
 }
 
@@ -312,7 +330,7 @@ const actions = {
         await change("loan.checkout", { id: button.dataset.id });
       } catch (error) {
         if (error.status === 409) {
-          state.circle = await request(pathFor());
+          updateCircle(await request(pathFor()));
           render();
         }
         throw error;
@@ -327,7 +345,7 @@ const actions = {
         await change("loan.return", { id: button.dataset.id, loanId: button.dataset.loanId });
       } catch (error) {
         if (error.status === 409) {
-          state.circle = await request(pathFor());
+          updateCircle(await request(pathFor()));
           render();
         }
         throw error;
@@ -338,7 +356,7 @@ const actions = {
   },
   "refresh-items"(button) {
     run(async () => {
-      state.circle = await request(pathFor());
+      updateCircle(await request(pathFor()));
       render();
       note("Availability refreshed.");
     }, button);
@@ -426,10 +444,10 @@ const actions = {
       await request("/api/logout", {});
       state.account = null;
       state.circles = [];
-      state.circle = null;
+      updateCircle(null);
       state.authMode = "";
       rememberCircle("");
-      navigate("overview");
+      navigate({ page: "overview" });
     }, button);
   },
   "auth-mode"(button) {
@@ -450,14 +468,14 @@ const forms = {
     const result = await request("/api/" + mode, data);
     if (mode === "register") state.inviteCode = "";
     state.authMode = "";
-    await fillFromSession(result);
+    await fillFromSession(result, mode === "login" && Boolean(state.route.circleId));
   },
   async profile(_form, values) {
     const session = await request("/api/profile", { name: values.name });
     const circleId = state.circle?.id;
     state.account = session.account;
     state.circles = session.circles;
-    if (circleId) state.circle = await request("/api/circles/" + encodeURIComponent(circleId));
+    if (circleId) updateCircle(await request("/api/circles/" + encodeURIComponent(circleId)));
     closeModal();
     render();
     note("Profile updated.");
@@ -469,7 +487,7 @@ const forms = {
     if (id) input.id = id;
     const result = await change("record.save", input);
     closeModal();
-    navigate("activity/" + encodeURIComponent(result.id));
+    navigate({ page: "activity", circleId: state.circle.id, id: result.id });
     note(id ? "Activity updated." : "Activity posted.");
   },
   async message(form, values) {
@@ -522,7 +540,7 @@ const forms = {
       await circleSetting(action + "/" + encodeURIComponent(id), {});
     }
     closeModal();
-    if (kind === "record") navigate("board");
+    if (kind === "record") navigate({ page: "board", circleId: state.circle.id });
     else render();
     note({ invite: "Invitation revoked.", publication: "Listing unpublished." }[kind] ?? "Removed from the circle.");
   }
@@ -597,24 +615,30 @@ document.addEventListener("keydown", event => {
 modal.addEventListener("click", event => {
   if (event.target === modal) closeModal();
 });
-window.addEventListener("hashchange", handleRoute);
+if (demo) window.addEventListener("hashchange", () => {
+  if (location.hash !== "#main") handleRoute();
+});
+else window.addEventListener("popstate", () => {
+  if (location.hash !== "#main") handleRoute();
+});
 
 async function refreshCircle() {
-  if (working || state.publicPage || state.distroPublic || !state.circle || document.hidden || modal.open) return;
+  if (refreshingCircle || working || state.publicPage || state.distroPublic || !state.circle || document.hidden || modal.open) return;
   const before = state.circle;
-  const refreshAvailability = before.availabilityDate < circleToday(state);
+  const route = state.route;
+  if (route.circleId && route.circleId !== before.id) return;
+  const refreshAvailability = demo ? before.availabilityDate !== todayIn(before.timeZone) :
+    performance.now() >= availabilityRefreshAt;
   const refreshMessages = !demo && state.route.page === "utility" && pluginOf(state, state.route.id)?.workflow === "chat";
   if (!refreshAvailability && !refreshMessages) return;
+  refreshingCircle = true;
   try {
     const updated = await request(pathFor());
-    if (state.circle !== before || working || modal.open) return;
-    if (updated.availabilityDate !== before.availabilityDate) {
-      state.circle = updated;
-      return render();
-    }
+    if (state.route !== route || state.circle !== before || working || modal.open) return;
+    updateCircle(updated);
+    if (updated.availabilityDate !== before.availabilityDate) return render();
     const log = document.querySelector("#chat-log");
     if (!log) return;
-    state.circle = updated;
     const plugin = pluginOf(state, state.route.id);
     if (!plugin?.enabled) return render();
     if (JSON.stringify(updated.messages) !== JSON.stringify(before.messages)) {
@@ -625,8 +649,10 @@ async function refreshCircle() {
   } catch (error) {
     if (error.status === 401 || error.status === 404) {
       const session = await request("/api/session").catch(() => null);
-      if (session && state.circle === before) await fillFromSession(session);
+      if (session && state.route === route && state.circle === before) await fillFromSession(session);
     }
+  } finally {
+    refreshingCircle = false;
   }
 }
 

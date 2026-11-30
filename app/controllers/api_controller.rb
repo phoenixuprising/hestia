@@ -103,8 +103,27 @@ class ApiController < ActionController::API
     end
   end
 
+  def circle_distro
+    payload = Database.with_connection do |db|
+      member_id = require_session(db)["id"]
+      row = CircleStore.new(db).membership(params[:id], member_id)
+      store = DistroStore.new(JSON.parse(row.fetch("workspace")), member_id, row.fetch("role"))
+      store.page_view(params[:distro], target: params[:target], calendar: params[:calendar] == "1")
+    end
+    render json: payload
+  end
+
   def public_distro
-    render json: Database.with_connection { |db| with_public_distro(db) { |store| store.public_view(params[:distro]) } }
+    payload = Database.with_connection do |db|
+      with_public_distro(db) do |store|
+        if params[:page] == "1"
+          store.page_view(params[:distro], target: params[:target], calendar: params[:calendar] == "1")
+        else
+          store.public_view(params[:distro])
+        end
+      end
+    end
+    render json: payload
   end
 
   def change_public_distro

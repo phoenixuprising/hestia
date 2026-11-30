@@ -6,14 +6,15 @@ class Workspace
       "records" => [], "commitments" => [], "messages" => [], "loans" => {} }
   end
 
-  def initialize(data, member_id, role, lender_active: nil)
+  def initialize(data, member_id, role, today:, lender_active: nil)
     @data = data
     @member_id = member_id
     @organizer = role == "organizer"
+    @today = today
     @lender_active = lender_active
   end
 
-  def view(today:, member_ids:)
+  def view(member_ids:)
     enabled = @data.fetch("enabled")
     claims = commitments.group_by { |item| item["record"] }
     {
@@ -23,7 +24,7 @@ class Workspace
         if plugin && enabled.include?(record["plugin"])
           progress = summary(record, plugin, claims.fetch(record["id"], []))
           record.merge("progress" => progress,
-            "availability" => availability(record, plugin, progress, today, member_ids),
+            "availability" => availability(record, plugin, progress, member_ids),
             "canEdit" => can_manage?(record, plugin),
             "canRemove" => can_manage?(record, plugin) && removable?(record, plugin),
             "canPublish" => @organizer && PublicationStore.publishable?(plugin))
@@ -99,16 +100,18 @@ class Workspace
     result
   end
 
-  def availability(record, plugin, progress, today, member_ids)
-    upcoming = record["data"]["date"].blank? || record["data"]["date"] >= today
+  def upcoming?(date) = date.blank? || date >= @today
+
+  def availability(record, plugin, progress, member_ids)
+    upcoming = upcoming?(record["data"]["date"])
     case plugin["workflow"]
     when "slots"
-      open_dates = progress.fetch(:slots).filter_map { |slot| slot[:date] if !slot[:filled] && slot[:date] >= today }
+      open_dates = progress.fetch(:slots).filter_map { |slot| slot[:date] if !slot[:filled] && upcoming?(slot[:date]) }
       { needsHelp: open_dates.any?, remaining: open_dates.size, openDates: open_dates }
     when "signup"
       remaining = progress[:total] - progress[:count]
       open = upcoming && remaining.positive?
-      { needsHelp: open, remaining: remaining, canSignUp: open && progress[:mine].zero? }
+      { needsHelp: open, remaining: remaining, closed: !upcoming, canSignUp: open && progress[:mine].zero? }
     when "pledge"
       goal_reached = progress[:amount] >= progress[:total]
       { needsHelp: upcoming && !goal_reached, goalReached: goal_reached }
@@ -246,8 +249,10 @@ class Workspace
       return
     end
     if workflow == "slots"
+      require!(existing || upcoming?(slot), 409, "Signups for this date are closed.")
       require!(existing || matching.empty?, 409, "Another member already took this meal slot.")
     elsif workflow == "signup"
+      require!(existing || upcoming?(data["date"]), 409, "Signups for this date are closed.")
       require!(existing || matching.size < data["capacity"], 409, "All the spots have been claimed.")
     end
     amount = workflow == "pledge" ? money(input["amount"], "Pledge") : 1

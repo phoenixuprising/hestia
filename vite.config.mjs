@@ -25,8 +25,12 @@ export default defineConfig(({ mode }) => ({
   }, {
     name: "hestia-build-revision",
     transformIndexHtml: () => revisionTags(buildRevision({ cwd: fileURLToPath(new URL(".", import.meta.url)) }))
+  }, {
+    name: "hestia-workspace-page-links",
+    transformIndexHtml: (html, context) => mode !== "demo" && context.path === "/index.html" ?
+      html.replaceAll('href="./docs/', 'href="/docs/') : html
   }],
-  base: "./",
+  base: mode === "demo" ? "./" : "/",
   publicDir: "public",
   resolve: mode === "demo" ? {
     alias: {

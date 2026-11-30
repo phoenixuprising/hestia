@@ -27,24 +27,34 @@ class CircleStore
     row
   end
 
-  def view(row, user_id, data = JSON.parse(row.fetch("workspace")))
+  def view(row, user_id, data = JSON.parse(row.fetch("workspace")), now: Time.now.utc)
     id, name, zone, role = row.values_at("id", "name", "time_zone", "role")
-    workspace = Workspace.new(data, user_id, role)
     members = @db.execute(<<~SQL, [id])
       SELECT users.id, users.name, members.role FROM members
       JOIN users ON members.user_id=users.id WHERE members.circle_id=?
       ORDER BY members.role DESC, users.name
     SQL
-    invites = role == "organizer" ? @db.execute(<<~SQL, [id, Security.now]) : []
+    can_manage = role == "organizer"
+    invites = can_manage ? @db.execute(<<~SQL, [id, Security.now]) : []
       SELECT id, role, expires_at AS "expiresAt" FROM invites
       WHERE circle_id=? AND expires_at>? ORDER BY expires_at DESC
     SQL
-    today = TZInfo::Timezone.get(zone).utc_to_local(Time.now.utc).to_date.iso8601
-    workspace_view = workspace.view(today: today, member_ids: members.pluck("id").to_set)
-    circle = { id: id, name: name, timeZone: zone, availabilityDate: today, role: role, **workspace_view, members: members, invites: invites }
+    timezone = TZInfo::Timezone.get(zone)
+    local_time = timezone.utc_to_local(now)
+    today = local_time.to_date
+    tomorrow = today.next_day
+    midnight = Time.utc(tomorrow.year, tomorrow.month, tomorrow.day) - local_time.utc_offset
+    # Refresh at an earlier offset change so the next midnight uses the new offset.
+    transition = timezone.transitions_up_to(midnight, now).find { |change| change.at.to_time > now }
+    refresh_at = transition ? transition.at.to_time : midnight
+    refresh_in = ((refresh_at - now) * 1_000).ceil
+    workspace_view = Workspace.new(data, user_id, role, today: today.iso8601).view(member_ids: members.pluck("id").to_set)
+    members = members.map { |member| member.merge("canRemove" => can_manage && member["id"] != user_id) }
+    circle = { id: id, name: name, timeZone: zone, availabilityDate: today.iso8601, availabilityRefreshIn: refresh_in,
+      role: role, canManage: can_manage, **workspace_view, members: members, invites: invites }
     distros = DistroStore.new(data, user_id, role)
     circle[:distros] = distros.view if distros.enabled?
-    circle[:publications] = PublicationStore.new(@db).for_circle(id) if role == "organizer"
+    circle[:publications] = PublicationStore.new(@db).for_circle(id) if can_manage
     circle
   end
 
@@ -52,7 +62,7 @@ class CircleStore
     data = JSON.parse(row.fetch("workspace"))
     result = if input["operation"].is_a?(String) && input["operation"].start_with?("distro.")
       member_exists = ->(id) { @db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [row["id"], id]) }
-      DistroStore.new(data, user_id, row["role"], member_exists: member_exists).change(input)
+      DistroStore.new(data, user_id, row["role"], member_exists: member_exists, time_zone: row.fetch("time_zone")).change(input)
     else
       change_workspace(row, user_id, data, input)
     end
@@ -62,7 +72,8 @@ class CircleStore
 
   private def change_workspace(row, user_id, data, input)
     lender_active = ->(lender_id) { @db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [row["id"], lender_id]) }
-    workspace = Workspace.new(data, user_id, row["role"], lender_active: lender_active)
+    today = TZInfo::Timezone.get(row.fetch("time_zone")).utc_to_local(Time.now.utc).to_date.iso8601
+    workspace = Workspace.new(data, user_id, row["role"], today: today, lender_active: lender_active)
     result = workspace.change(input)
     case input["operation"]
     when "record.remove"

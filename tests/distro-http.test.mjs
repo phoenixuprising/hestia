@@ -10,6 +10,41 @@ import { testServer } from "./support/server.mjs";
 import { createDistroHandlers } from "../web/distro-actions.mjs";
 import { renderDistros } from "../web/distro-views.mjs";
 
+test("new distro can continue to explicit publication after saving its private schedule", async () => {
+  const id = "fixture-distro";
+  const circle = {id: "fixture-circle", canManage: true, availabilityDate: "2072-02-07", distros: []};
+  const state = {circle, route: {page: "distros"}};
+  const slot = {id: "fixture-slot", rule: "once", date: circle.availabilityDate, time: "15:00", place: "Private fixture location"};
+  const row = {dataset: {}, querySelector(selector) {
+    return {value: slot[selector.match(/slot-(date|time|place)/)[1]]};
+  }};
+  const form = {dataset: {}, querySelectorAll: () => [row]};
+  const title = "Private fixture schedule";
+  let markup;
+  const handlers = createDistroHandlers({
+    state,
+    showModal(html) { markup = html; },
+    closeModal() { markup = undefined; },
+    async change(operation, fields) {
+      assert.equal(operation, "distro.schedule");
+      assert.deepEqual(fields, {id: undefined, revision: 0, title, slots: [{...slot, id: undefined}]});
+      circle.distros = [{id, canPublishSchedule: true, plan: {title, slots: [slot]}}];
+      return {id};
+    },
+    async navigate(route) {
+      assert.deepEqual(route, {page: "distros", circleId: circle.id, entryId: id, target: undefined});
+    },
+    note() {}
+  });
+  handlers.action["distro-new"]();
+  assert.match(markup, /name="publish" type="checkbox" checked/);
+  await handlers.forms["distro-save"](form, {title, rule: "once", publish: "on"});
+  assert.match(markup, /Public location/);
+  assert.doesNotMatch(markup, /Private fixture/);
+  await handlers.forms["distro-save"](form, {title, rule: "once"});
+  assert.equal(markup, undefined);
+});
+
 test("distro separates private details from public copies and protects guest edit capability", { timeout: 60_000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "hestia-distro-smoke-"));
   const db = await testDatabase(t, dir);
@@ -34,7 +69,6 @@ test("distro separates private details from public copies and protects guest edi
     assert.equal(response.status, status, JSON.stringify(data));
     return { data, cookie: response.headers.get("set-cookie")?.split(";")[0] };
   }
-  const id = crypto.randomUUID(), slot = crypto.randomUUID();
   const {data: owner, cookie} = await api("setup", {body: {
     code, handle: "rowan", name: "Fixture Organizer", password: "fixture password for distro",
     circleName: "Fixture circle", timeZone: "UTC"
@@ -42,21 +76,28 @@ test("distro separates private details from public copies and protects guest edi
   assert.ok(cookie);
   const circleId = owner.selectedCircle;
   const circleRoute = "circles/" + circleId;
-  const publicRoute = "public-distros/" + circleId + "/" + id;
   const change = (body, status = 200) => api(circleRoute + "/change", {body, cookie, status});
   const date = offset => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
-  const plan = {title: "Private meal fixture", slug: "fixture-meal", key: 123456, zone: "UTC",
-    slots: [{id: slot, rule: "once", date: date(7), time: "15:00", place: "Synthetic picnic shelter"}], moves: {}};
-  const publicPlan = {...plan, title: "Published meal fixture", slug: "published-meal", slots: [{...plan.slots[0], place: "Public park"}]};
-  const payload = {operation: "distro.save", id, slots: [slot], revision: 0, plan};
+  const appointment = {rule: "once", date: date(7), time: "15:00", place: "Synthetic picnic shelter"};
+  const payload = {operation: "distro.schedule", revision: 0, title: "Private meal fixture", slots: [appointment]};
   await change(payload, 404);
   await change({operation: "plugin.set", plugin: "distros", enabled: true});
   const {data: saved} = await change(payload);
+  const id = saved.id;
   const stored = saved.circle.distros.find(entry => entry.id === id);
-  assert.deepEqual(stored.plan, plan);
+  const plan = stored.plan;
+  const slot = plan.slots[0].id;
+  assert.deepEqual(plan.slots, [{...appointment, id: slot}]);
+  assert.equal(plan.title, payload.title);
+  assert.equal(plan.zone, "UTC");
+  assert.deepEqual(plan.moves, {});
+  const publicRoute = "public-distros/" + circleId + "/" + id;
   await api(circleRoute, {status: 401});
   await api(publicRoute, {status: 404});
-  await change({...payload, public: publicPlan, revision: stored.revision});
+  await change({operation: "distro.save", id, revision: stored.revision, plan, slots: [slot]}, 400);
+  const publicPlan = {...plan, title: "Published meal fixture", slug: "published-meal-fixture",
+    slots: [{...plan.slots[0], place: "Public park"}]};
+  await change({operation: "distro.publish", id, revision: stored.revision, title: publicPlan.title, slots: publicPlan.slots});
   const {data: published} = await api(publicRoute);
   assert.deepEqual(published.public, publicPlan);
   assert.equal(published.creator, undefined);
@@ -64,6 +105,13 @@ test("distro separates private details from public copies and protects guest edi
   assert.ok(!JSON.stringify(published).includes(plan.title));
   assert.ok(!JSON.stringify(published).includes(plan.slots[0].place));
   const target = {meal: slot + "." + plan.key, slot, date: plan.slots[0].date};
+  const publicDetail = publicRoute + "?page=1&target=" + encodeURIComponent(target.meal);
+  const privateDetail = circleRoute + "/distros/" + id + "?target=" + encodeURIComponent(target.meal);
+  await api(privateDetail, {status: 401});
+  const calendar = (await api(publicRoute + "?page=1&calendar=1&target=" + target.date.slice(0, 7))).data;
+  assert.deepEqual(calendar.meals.map(meal => meal.id), [target.meal]);
+  assert.equal(calendar.meals[0].place, "Public park");
+  assert.equal((await api(privateDetail, {cookie})).data.meal.place, "Synthetic picnic shelter");
   const food = {operation: "distro.contribution", id, entry: crypto.randomUUID(), type: "food", ...target,
     details: {name: "Private bread", ingredients: "Private recipe", allergens: ["Wheat"]},
     public: {name: "Published bread"}};
@@ -77,7 +125,7 @@ test("distro separates private details from public copies and protects guest edi
   assert.equal(publishedFood.public.ingredients, "");
   assert.equal(publishedFood.details, undefined);
   assert.equal(publishedFood.editInWorkspace, undefined);
-  const {data: publicOwnerView} = await api(publicRoute, {cookie});
+  const {data: publicOwnerView} = await api(publicDetail, {cookie});
   assert.equal(publicOwnerView.contributions.find(item => item.id === food.entry).editInWorkspace, true);
   const state = {account: owner.account, circles: owner.circles, circle: {id: "another-circle"},
     distroPublic: {entry: publicOwnerView}, route: {circleId, target: target.meal}};
@@ -90,10 +138,11 @@ test("distro separates private details from public copies and protects guest edi
       assert.equal(reset, false);
       state.circle = (await api(circleRoute, {cookie})).data;
     },
-    navigate(route) {
-      assert.equal(route, "distros/" + plan.slug + "/" + target.meal);
+    async navigate(route) {
+      assert.deepEqual(route, { page: "distros", circleId, entryId: id, target: target.meal });
       state.distroPublic = null;
-      state.route = {slug: plan.slug, target: target.meal};
+      state.route = route;
+      state.distroPage = { route, entry: (await api(privateDetail, {cookie})).data };
     },
     showModal(markup) { modal = markup; }
   });
@@ -108,7 +157,7 @@ test("distro separates private details from public copies and protects guest edi
   const publicItem = publicReceipt.distro.contributions.find(item => item.id === publicFood.entry);
   assert.equal(publicItem.mine, true);
   assert.equal(publicItem.editInWorkspace, undefined);
-  assert.match(renderDistros({...state, distroPublic: {entry: publicReceipt.distro}, route: {circleId, target: target.meal}}),
+  assert.match(renderDistros({...state, distroPublic: {entry: (await api(publicDetail, {cookie})).data}, route: {circleId, target: target.meal}}),
     /aria-label="Edit Published bread"/);
   await api(publicRoute, {body: {...publicFood, public: {name: "Updated bread"}}, cookie});
   await api(publicRoute, {body: {operation: "distro.cancel", entry: publicFood.entry}, cookie});
@@ -121,6 +170,15 @@ test("distro separates private details from public copies and protects guest edi
   const entry = crypto.randomUUID();
   const claim = {operation: "distro.contribution", entry, type: "supplies", need: needId, ...target,
     public: {name: "Fixture claim", unit: "packs", email: "fixture@example.invalid"}};
+  const hiddenClaim = crypto.randomUUID();
+  await change({...claim, id, entry: hiddenClaim, quantity: 1, public: undefined, details: {name: "Private contribution"}});
+  const detail = (await api(publicDetail)).data;
+  assert.equal(detail.mealNeeds[0].remaining, 1);
+  assert.equal(detail.mealNeeds[0].canClaim, true);
+  assert.equal(detail.claims, undefined);
+  assert.ok(!JSON.stringify(detail).includes(hiddenClaim));
+  assert.deepEqual(detail.contributions, []);
+  await change({operation: "distro.cancel", id, entry: hiddenClaim});
   await api(publicRoute, {body: {...claim, date: date(8), quantity: 1}, status: 404});
   await api(publicRoute, {body: claim, status: 409});
   const {data: receipt} = await api(publicRoute, {body: {...claim, quantity: 1}});
@@ -135,10 +193,19 @@ test("distro separates private details from public copies and protects guest edi
   await api(publicRoute, {body: {...claim, quantity: 2}, status: 404});
   const latest = (await api(circleRoute, {cookie})).data.distros[0];
   const newDate = date(8);
-  const move = current => ({...current, moves: {[target.meal]: {...current.slots[0], slot, date: newDate}}});
-  await change({...payload, plan: move(plan), public: move(publicPlan), revision: latest.revision});
+  const move = {operation: "distro.move-public", id, meal: target.meal, time: "15:00", place: "Public park"};
+  await change({...move, date: newDate, revision: latest.revision});
+  assert.equal((await api(privateDetail, {cookie})).data.meal.date, target.date);
   await api(publicRoute, {body: {...claim, quantity: 2, token: receipt.editToken}, status: 404});
   await api(publicRoute, {body: {...claim, date: newDate, quantity: 2, token: receipt.editToken}});
+  const beforePastMove = (await api(circleRoute, {cookie})).data.distros[0];
+  const pastDate = date(-2);
+  await change({...move, date: pastDate, revision: beforePastMove.revision});
+  const past = (await api(publicDetail)).data;
+  assert.equal(past.openForSignups, false);
+  assert.equal(past.mealNeeds[0].canClaim, false);
+  await api(publicRoute, {body: {...claim, date: pastDate, entry: crypto.randomUUID(), quantity: 1}, status: 409});
+  await api(publicRoute, {body: {...claim, date: pastDate, quantity: 1, token: receipt.editToken}});
   await api(publicRoute, {body: {operation: "distro.cancel", entry, token: receipt.editToken}});
   assert.deepEqual((await api(publicRoute)).data.contributions, []);
 

@@ -139,7 +139,7 @@ function availability(record, plugin, progress, member, memberIds, today) {
     case "signup": {
       const remaining = progress.total - progress.count;
       const open = upcoming && remaining > 0;
-      return { needsHelp: open, remaining, canSignUp: open && !progress.mine };
+      return { needsHelp: open, remaining, closed: !upcoming, canSignUp: open && !progress.mine };
     }
     case "pledge": {
       const goalReached = progress.amount >= progress.total;
@@ -268,7 +268,7 @@ function changeLoan(workspace, plugins, member, input, clock, members) {
   delete workspace.loans[record.id];
 }
 
-function setCommitment(workspace, plugins, member, input, clock) {
+function setCommitment(workspace, plugins, member, input, clock, _members, timeZone) {
   const [record, plugin] = findRecord(workspace, plugins, input.id);
   assert(["slots", "signup", "pledge"].includes(plugin.workflow), 400, "This activity does not take signups or pledges.");
   assert(typeof input.active === "boolean", 400, "Choose a signup action.");
@@ -282,17 +282,21 @@ function setCommitment(workspace, plugins, member, input, clock) {
     if (existing) workspace.commitments.splice(workspace.commitments.indexOf(existing), 1);
     return;
   }
+  const now = clock.now();
+  const today = todayIn(timeZone, Date.parse(now));
   if (plugin.workflow === "slots") {
+    assert(existing || slot >= today, 409, "Signups for this date are closed.");
     assert(existing || !matching.length, 409, "Another member already took this meal slot.");
   }
   if (plugin.workflow === "signup") {
+    assert(existing || !record.data.date || record.data.date >= today, 409, "Signups for this date are closed.");
     assert(existing || matching.length < record.data.capacity, 409, "All the spots have been claimed.");
   }
   const amount = plugin.workflow === "pledge" ? moneyValue(input.amount, "Pledge") : 1;
   if (existing) existing.amount = amount;
   else {
     assert(workspace.commitments.length < 20000, 409, "The circle has reached its signup limit.");
-    workspace.commitments.push({ record: record.id, slot, member: member.id, amount, createdAt: clock.now() });
+    workspace.commitments.push({ record: record.id, slot, member: member.id, amount, createdAt: now });
   }
 }
 
@@ -330,8 +334,8 @@ const changes = new Map(Object.entries({
   "message.send": sendMessage, "message.remove": removeMessage, "plugin.set": setPlugin
 }));
 
-export function changeWorkspace(workspace, plugins, member, input, clock, members = []) {
+export function changeWorkspace(workspace, plugins, member, input, clock, members = [], timeZone = "UTC") {
   const change = changes.get(input.operation);
   assert(change, 400, "Unknown workspace action.");
-  return change(workspace, plugins, member, input, clock, members) ?? {};
+  return change(workspace, plugins, member, input, clock, members, timeZone) ?? {};
 }

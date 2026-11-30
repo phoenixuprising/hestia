@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { testDatabase } from "./support/database.mjs";
 import { testFetch, testServer } from "./support/server.mjs";
+import { addDays, todayIn } from "../web/common/display.mjs";
 
 test("two Puma processes preserve capacity and sessions across concurrent writes and graceful restarts", { timeout: 60000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "hestia-two-process-"));
@@ -57,7 +58,7 @@ test("two Puma processes preserve capacity and sessions across concurrent writes
     code: invite.code, handle: "lifecyclemember", name: "Synthetic Member", password
   } });
   const event = await api(0, base + "/save-activity", { cookie: owner, body: {
-    plugin: "events", title: "Synthetic capacity race", data: { date: "2027-12-01", capacity: "1" }
+    plugin: "events", title: "Synthetic capacity race", data: { date: addDays(todayIn("UTC"), 5), capacity: "1" }
   } });
   const action = active => ({ operation: "commitment.set", id: event.id, active });
   for (let cycle = 0; cycle < 3; cycle++) {

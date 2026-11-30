@@ -1,3 +1,4 @@
+import { pageHref, workspaceHref } from "./routes.mjs";
 import { demo } from "./config.mjs";
 import { icon } from "./icons.mjs";
 import { circleToday, esc } from "./views.mjs";
@@ -23,7 +24,7 @@ export function chooseUtility(state) {
       <span class="utility-icon tone-${esc(plugin.tone)}">${icon(plugin.icon, 20)}</span>
       <span><strong>${esc(plugin.singular)}</strong><small>${esc(plugin.about)}</small></span>
     </button>`).join("")}</div>` :
-    '<p class="quiet">Enable a utility to start an activity.</p><a class="btn btn-outline" href="#/directory">Utility directory</a>',
+    `<p class="quiet">Enable a utility to start an activity.</p><a class="btn btn-outline" href="${workspaceHref(state.circle.id, "directory")}">Utility directory</a>`,
     "Choose what you want to coordinate.");
 }
 
@@ -90,7 +91,7 @@ export function profileForm(account) {
 
 export function publicationForm(record, publication) {
   const publicLink = publication
-    ? `<p><a class="text-link" href="#/public-listing/${encodeURIComponent(publication.id)}">Open public listing</a></p>`
+    ? `<p><a class="text-link" href="${pageHref({ page: "public-listing", id: publication.id })}">Open public listing</a></p>`
     : "";
   return frame(publication ? "Edit public listing" : "Publish listing",
     `${publicLink}<form data-form="publication" data-id="${esc(record.id)}" class="form-stack">

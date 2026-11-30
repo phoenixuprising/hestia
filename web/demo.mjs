@@ -49,7 +49,7 @@ function session() {
 function view(circle) {
   const { id, name, timeZone, role, workspace, members } = circle;
   const availabilityDate = todayIn(timeZone);
-  return { id, name, timeZone, availabilityDate, role, invites: [],
+  return { id, name, timeZone, availabilityDate, role, canManage: role === "organizer", invites: [],
     ...workspaceView(workspace, plugins, organizer, members, availabilityDate) };
 }
 
@@ -66,7 +66,7 @@ export async function demoRequest(path, input) {
   assert(circle, 404, "Circle not found.");
   if (!action) return view(circle);
   if (action === "change") {
-    const result = changeWorkspace(circle.workspace, plugins, organizer, input, clock, circle.members);
+    const result = changeWorkspace(circle.workspace, plugins, organizer, input, clock, circle.members, circle.timeZone);
     persist();
     return { ...result, circle: view(circle) };
   }
