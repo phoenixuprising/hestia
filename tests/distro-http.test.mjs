@@ -10,6 +10,41 @@ import { testServer } from "./support/server.mjs";
 import { createDistroHandlers } from "../web/distro-actions.mjs";
 import { renderDistros } from "../web/distro-views.mjs";
 
+test("new distro can continue to explicit publication after saving its private schedule", async () => {
+  const id = "fixture-distro";
+  const circle = {id: "fixture-circle", canManage: true, availabilityDate: "2072-02-07", distros: []};
+  const state = {circle, route: {page: "distros"}};
+  const slot = {id: "fixture-slot", rule: "once", date: circle.availabilityDate, time: "15:00", place: "Private fixture location"};
+  const row = {dataset: {}, querySelector(selector) {
+    return {value: slot[selector.match(/slot-(date|time|place)/)[1]]};
+  }};
+  const form = {dataset: {}, querySelectorAll: () => [row]};
+  const title = "Private fixture schedule";
+  let markup;
+  const handlers = createDistroHandlers({
+    state,
+    showModal(html) { markup = html; },
+    closeModal() { markup = undefined; },
+    async change(operation, fields) {
+      assert.equal(operation, "distro.schedule");
+      assert.deepEqual(fields, {id: undefined, revision: 0, title, slots: [{...slot, id: undefined}]});
+      circle.distros = [{id, canPublishSchedule: true, plan: {title, slots: [slot]}}];
+      return {id};
+    },
+    async navigate(route) {
+      assert.deepEqual(route, {page: "distros", circleId: circle.id, entryId: id, target: undefined});
+    },
+    note() {}
+  });
+  handlers.action["distro-new"]();
+  assert.match(markup, /name="publish" type="checkbox" checked/);
+  await handlers.forms["distro-save"](form, {title, rule: "once", publish: "on"});
+  assert.match(markup, /Public location/);
+  assert.doesNotMatch(markup, /Private fixture/);
+  await handlers.forms["distro-save"](form, {title, rule: "once"});
+  assert.equal(markup, undefined);
+});
+
 test("distro separates private details from public copies and protects guest edit capability", { timeout: 60_000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "hestia-distro-smoke-"));
   const db = await testDatabase(t, dir);

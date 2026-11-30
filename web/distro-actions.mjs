@@ -44,6 +44,8 @@ function slotValues(form, rule) {
 function scheduleForm(state, entry) {
   const slots = entry?.plan.slots ?? [{ date: state.circle.availabilityDate, time: "15:00", place: "" }];
   const rule = slots[0].rule ?? "weekly";
+  const publish = !entry && state.circle.canManage ?
+    '<label class="distro-check"><input name="publish" type="checkbox" checked> Publish Public Link <small>Choose the public details next.</small></label>' : "";
   const picker = entry ? `<input name="rule" type="hidden" value="${esc(rule)}">` :
     `<label class="field"><span>Schedule</span><select name="rule" data-distro-input="rule">${Object.entries(rules).map(([id, label]) =>
       `<option value="${id}" ${id === rule ? "selected" : ""}>${label}</option>`).join("")}</select></label>`;
@@ -54,7 +56,7 @@ function scheduleForm(state, entry) {
     field("Distro name", "title", entry?.plan.title, 'required maxlength="110" autofocus') + picker +
     `<p class="quiet" data-monthly-note ${rule === "monthly" ? "" : "hidden"}>Shorter months use their last day.</p>
     <div class="form-stack" data-distro-slots>${slots.map(planSlot).join("")}</div>
-    <div data-add-slot ${rule === "weekly" ? "" : "hidden"}>${distroAction("add-slot", "Add another weekly slot")}</div>`,
+    <div data-add-slot ${rule === "weekly" ? "" : "hidden"}>${distroAction("add-slot", "Add another weekly slot")}</div>` + publish,
     entry ? "Save changes" : "Create distro", description, entry?.id);
 }
 
@@ -286,6 +288,8 @@ export function createDistroHandlers({ state, request, change, render, navigate,
         render();
       } else {
         await routeToMeal(result.id);
+        const created = lookup(result.id);
+        if (values.publish === "on" && created?.canPublishSchedule) showModal(publicationForm(created));
       }
       note(entry ? "Distro schedule updated." : "Distro created.");
     },
