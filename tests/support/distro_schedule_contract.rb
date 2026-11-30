@@ -36,10 +36,9 @@ entry = workspace.fetch("distros").first
 plan = entry.fetch("plan")
 raise "Creation ignored the circle time zone" unless plan["zone"] == "America/Denver"
 
-public_plan = plan.merge("title" => "Published fixture", "slots" => [weekly.merge("place" => "Public shelter")])
-public_payload = { "operation" => "distro.save", "id" => entry.fetch("id"), "revision" => entry.fetch("revision"),
-  "slots" => [slot_id], "plan" => plan, "public" => public_plan }
-store.change(public_payload)
+store.change("operation" => "distro.publish", "id" => entry.fetch("id"), "revision" => entry.fetch("revision"),
+  "title" => "Published fixture", "slots" => [weekly.merge("place" => "Public shelter")])
+public_plan = entry.fetch("public").deep_dup
 
 target, booked = DistroSchedule.new(plan).between(Date.new(2072, 2, 7), Date.new(2072, 2, 14))
 move = { "operation" => "distro.move", "id" => entry.fetch("id"), "revision" => entry.fetch("revision"),

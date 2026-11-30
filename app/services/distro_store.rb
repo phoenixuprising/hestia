@@ -54,7 +54,6 @@ class DistroStore
     require!(enabled?, 404, "Distros is unavailable.")
     unless @public_access
       case input["operation"]
-      when "distro.save" then return save_plan(input)
       when "distro.schedule" then return schedule(input)
       when "distro.move" then return move_meal(input)
       when "distro.move-public" then return move_meal(input, published: true)
@@ -95,29 +94,6 @@ class DistroStore
 
   def revision!(entry, input)
     require!(entry["revision"] == input["revision"], 409, "The distro changed. Reload before saving.")
-  end
-
-  def save_plan(input)
-    id = identifier(input["id"], "distro ID")
-    entry = distros.find { |candidate| candidate["id"] == id }
-    slots = input["slots"]
-    require!(slots.is_a?(Array) && (1..14).cover?(slots.length) && slots.uniq == slots, 400, "Choose one to fourteen distinct schedule slots.")
-    slots.each { |slot| identifier(slot, "schedule slot") }
-    if entry
-      creator!(entry)
-      revision!(entry, input)
-    else
-      entry = new_distro(id, input["revision"])
-    end
-    plan = validate_plan(input["plan"], slots)
-    if entry.dig("plan", "slug") != plan["slug"]
-      require!(distros.none? { |other| other.dig("plan", "slug") == plan["slug"] }, 409, "This distro link is already in use.")
-    end
-    public_plan = validate_plan(input["public"], slots) unless input["public"].nil?
-    require!(@organizer || entry["public"] == public_plan, 403, "Only a circle organizer can change its public schedule.")
-    entry.merge!("plan" => plan, "slots" => slots, "public" => public_plan, "revision" => entry["revision"] + 1)
-    (@workspace["distros"] ||= []).push(entry) unless distros.include?(entry)
-    { id: id }
   end
 
   def schedule(input)
@@ -458,38 +434,6 @@ class DistroStore
       payload.merge!("ends" => end_date, "starts" => start_date)
     end
     payload
-  end
-
-  def validate_plan(plan, slots)
-    require!(plan.is_a?(Hash), 400, "Invalid schedule.")
-    title = text(plan["title"], 110, "Distro name", required: true)
-    slug = text(plan["slug"], 100, "Distro link", required: true)
-    require!(slug.match?(/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/), 400, "Invalid distro link.")
-    key = plan["key"]
-    require!(key.is_a?(Integer) && (10_000..900_000_000).cover?(key), 400, "Invalid schedule key.")
-    zone = text(plan["zone"], 80, "Time zone", required: true)
-    TZInfo::Timezone.get(zone)
-    rows = plan["slots"]
-    require!(rows.is_a?(Array) && rows.all? { |row| row.is_a?(Hash) } && rows.pluck("id") == slots,
-      400, "Invalid schedule slots.")
-    overrides = plan.fetch("moves", {})
-    require!(overrides.is_a?(Hash) && overrides.size <= 100, 400, "Too many individual changes.")
-    {
-      "title" => title, "slug" => slug, "key" => key, "zone" => zone,
-      "slots" => rows.map do |row|
-        rule = row["rule"]
-        require!(%w[weekly monthly once].include?(rule), 400, "Choose a recurrence.")
-        validate_appointment(row).merge("id" => row["id"], "rule" => rule)
-      end,
-      "moves" => overrides.to_h do |id, row|
-        require!(DistroSchedule::MEETING.match?(id), 400, "Invalid meal ID.")
-        move = validate_appointment(row).merge("slot" => identifier(row["slot"], "schedule slot"))
-        move["previous"] = validate_appointment(row["previous"]) if row["previous"]
-        [id, move]
-      end
-    }
-  rescue TZInfo::InvalidTimezoneIdentifier
-    raise DomainError.new(400, "Invalid schedule time zone.")
   end
 
   def validate_appointment(row)

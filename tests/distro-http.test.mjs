@@ -34,7 +34,6 @@ test("distro separates private details from public copies and protects guest edi
     assert.equal(response.status, status, JSON.stringify(data));
     return { data, cookie: response.headers.get("set-cookie")?.split(";")[0] };
   }
-  const id = crypto.randomUUID(), slot = crypto.randomUUID();
   const {data: owner, cookie} = await api("setup", {body: {
     code, handle: "rowan", name: "Fixture Organizer", password: "fixture password for distro",
     circleName: "Fixture circle", timeZone: "UTC"
@@ -42,21 +41,28 @@ test("distro separates private details from public copies and protects guest edi
   assert.ok(cookie);
   const circleId = owner.selectedCircle;
   const circleRoute = "circles/" + circleId;
-  const publicRoute = "public-distros/" + circleId + "/" + id;
   const change = (body, status = 200) => api(circleRoute + "/change", {body, cookie, status});
   const date = offset => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
-  const plan = {title: "Private meal fixture", slug: "fixture-meal", key: 123456, zone: "UTC",
-    slots: [{id: slot, rule: "once", date: date(7), time: "15:00", place: "Synthetic picnic shelter"}], moves: {}};
-  const publicPlan = {...plan, title: "Published meal fixture", slug: "published-meal", slots: [{...plan.slots[0], place: "Public park"}]};
-  const payload = {operation: "distro.save", id, slots: [slot], revision: 0, plan};
+  const appointment = {rule: "once", date: date(7), time: "15:00", place: "Synthetic picnic shelter"};
+  const payload = {operation: "distro.schedule", revision: 0, title: "Private meal fixture", slots: [appointment]};
   await change(payload, 404);
   await change({operation: "plugin.set", plugin: "distros", enabled: true});
   const {data: saved} = await change(payload);
+  const id = saved.id;
   const stored = saved.circle.distros.find(entry => entry.id === id);
-  assert.deepEqual(stored.plan, plan);
+  const plan = stored.plan;
+  const slot = plan.slots[0].id;
+  assert.deepEqual(plan.slots, [{...appointment, id: slot}]);
+  assert.equal(plan.title, payload.title);
+  assert.equal(plan.zone, "UTC");
+  assert.deepEqual(plan.moves, {});
+  const publicRoute = "public-distros/" + circleId + "/" + id;
   await api(circleRoute, {status: 401});
   await api(publicRoute, {status: 404});
-  await change({...payload, public: publicPlan, revision: stored.revision});
+  await change({operation: "distro.save", id, revision: stored.revision, plan, slots: [slot]}, 400);
+  const publicPlan = {...plan, title: "Published meal fixture", slug: "published-meal-fixture",
+    slots: [{...plan.slots[0], place: "Public park"}]};
+  await change({operation: "distro.publish", id, revision: stored.revision, title: publicPlan.title, slots: publicPlan.slots});
   const {data: published} = await api(publicRoute);
   assert.deepEqual(published.public, publicPlan);
   assert.equal(published.creator, undefined);
@@ -152,14 +158,14 @@ test("distro separates private details from public copies and protects guest edi
   await api(publicRoute, {body: {...claim, quantity: 2}, status: 404});
   const latest = (await api(circleRoute, {cookie})).data.distros[0];
   const newDate = date(8);
-  const move = current => ({...current, moves: {[target.meal]: {...current.slots[0], slot, date: newDate}}});
-  await change({...payload, plan: move(plan), public: move(publicPlan), revision: latest.revision});
+  const move = {operation: "distro.move-public", id, meal: target.meal, time: "15:00", place: "Public park"};
+  await change({...move, date: newDate, revision: latest.revision});
+  assert.equal((await api(privateDetail, {cookie})).data.meal.date, target.date);
   await api(publicRoute, {body: {...claim, quantity: 2, token: receipt.editToken}, status: 404});
   await api(publicRoute, {body: {...claim, date: newDate, quantity: 2, token: receipt.editToken}});
   const beforePastMove = (await api(circleRoute, {cookie})).data.distros[0];
   const pastDate = date(-2);
-  const moveToPast = current => ({...current, moves: {[target.meal]: {...current.slots[0], slot, date: pastDate}}});
-  await change({...payload, plan: moveToPast(plan), public: moveToPast(publicPlan), revision: beforePastMove.revision});
+  await change({...move, date: pastDate, revision: beforePastMove.revision});
   const past = (await api(publicDetail)).data;
   assert.equal(past.openForSignups, false);
   assert.equal(past.mealNeeds[0].canClaim, false);
