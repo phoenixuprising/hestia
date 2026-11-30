@@ -53,9 +53,10 @@ function scheduleForm(state, entry) {
   const clock = localClock(entry?.plan.zone || state.circle.timeZone);
   const slots = entry?.plan.slots ?? [{ id: crypto.randomUUID(), date: clock.date, time: "15:00", place: "" }];
   const rule = slots[0].rule ?? "weekly";
+  const publishChecked = !entry || entry.public;
   const publish = state.circle.role === "organizer" ?
-    `<label class="distro-check"><input name="publish" type="checkbox" ${entry?.public ? "checked" : ""}>
-    Publish the name, schedule, and locations and allow guests to sign up.</label>` : "";
+    `<label class="distro-check"><input name="publish" type="checkbox" ${publishChecked ? "checked" : ""}>
+    Publish Public Link</label>` : "";
   const picker = entry ? `<input name="rule" type="hidden" value="${esc(rule)}">` :
     `<label class="field"><span>Schedule</span><select name="rule" data-distro-input="rule">${Object.entries(rules).map(([id, label]) =>
       `<option value="${id}" ${id === rule ? "selected" : ""}>${label}</option>`).join("")}</select></label>`;
