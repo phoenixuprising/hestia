@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 function inspectContrast() {
   const rgb = color => color.match(/[\d.]+/g).map(Number);
@@ -130,7 +131,14 @@ try {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   };
-  const wait = condition => evaluate(`new Promise((resolve,reject)=>{const end=Date.now()+10000;const check=()=>{if(${condition})resolve(true);else if(Date.now()>end)reject(new Error('Browser condition timed out: '+${JSON.stringify(condition)}));else setTimeout(check,25)};check()})`);
+  const wait = async (expression, isReady = Boolean) => {
+    const deadline = Date.now() + 10000;
+    do {
+      if (isReady(await evaluate(expression))) return;
+      await delay(25);
+    } while (Date.now() < deadline);
+    throw new Error(`Browser condition timed out: ${expression}`);
+  };
   const screenshot = async name => {
     const result = await call("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
     await writeFile(path.join(output, name + ".png"), Buffer.from(result.data, "base64"));
@@ -217,7 +225,10 @@ try {
     handlers.set('Fetch.requestPaused', [event => paused.push(event.requestId)]);
     await call('Fetch.enable', { patterns: [{ urlPattern: '*assets/*.js', resourceType: 'Script', requestStage: 'Request' }] });
     await call('Page.navigate', { url: origin });
-    await wait(`document.body && document.styleSheets.length && document.documentElement.dataset.theme===${JSON.stringify(scenario.theme)}`);
+    await wait(
+      "document.body && document.styleSheets.length && document.documentElement.dataset.theme",
+      actualTheme => actualTheme === scenario.theme
+    );
     assert.equal(await evaluate("document.querySelector('#app .boot')?.textContent"), 'Opening Hestia…');
     await screenshot(scenario.name);
     results.push({ scenario: scenario.name, initialPaint: await theme() });
