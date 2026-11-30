@@ -1,4 +1,5 @@
 import { assert, changeWorkspace, circleInfo, newWorkspace, workspaceView } from "./common/domain.mjs";
+import { todayIn } from "./common/display.mjs";
 import { builtins } from "./common/plugins.mjs";
 import { sampleCircle } from "./common/sample-circle.mjs";
 
@@ -47,7 +48,9 @@ function session() {
 
 function view(circle) {
   const { id, name, timeZone, role, workspace, members } = circle;
-  return { id, name, timeZone, role, invites: [], ...workspaceView(workspace, plugins, organizer, members) };
+  const availabilityDate = todayIn(timeZone);
+  return { id, name, timeZone, availabilityDate, role, invites: [],
+    ...workspaceView(workspace, plugins, organizer, members, availabilityDate) };
 }
 
 export async function demoRequest(path, input) {
@@ -74,3 +77,5 @@ export async function demoRequest(path, input) {
   }
   assert(false, 404, "This action is available on a self-hosted instance.");
 }
+
+export { demoRequest as request };

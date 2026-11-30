@@ -1,5 +1,5 @@
 import { demo } from "./config.mjs";
-import { addDays, safeLink, todayIn } from "./common/domain.mjs";
+import { addDays, safeLink, todayIn } from "./common/display.mjs";
 import { actionLabel } from "./common/plugins.mjs";
 import { icon } from "./icons.mjs";
 import { renderDistros } from "./distro-views.mjs";
@@ -119,19 +119,6 @@ function categoryIcon(plugin, size = 20) {
   return `<span class="utility-icon tone-${esc(plugin.tone)}">${icon(plugin.icon, size)}</span>`;
 }
 
-function nextSlot(record, today, onlyOpen = false) {
-  return record.progress.slots?.find(slot => slot.date >= today && (!onlyOpen || !slot.filled))?.date ?? "";
-}
-
-function needsHelp(record, plugin, today, members) {
-  const progress = record.progress;
-  if (plugin.workflow === "slots") return Boolean(nextSlot(record, today, true));
-  if (plugin.workflow === "lending") return !progress.loan && members.some(member => member.id === record.author);
-  if (record.data.date && record.data.date < today) return false;
-  if (plugin.workflow === "signup") return progress.count < progress.total;
-  return plugin.workflow === "pledge" && progress.amount < progress.total;
-}
-
 function progressText(record, plugin) {
   const progress = record.progress;
   if (plugin.workflow === "slots") return progress.count + " of " + progress.total + " meals covered";
@@ -148,17 +135,18 @@ function progressBar(record, plugin) {
   return `<progress class="meter tone-${esc(plugin.tone)}" max="${progress.total}" value="${Math.min(value, progress.total)}" aria-label="${esc(progressText(record, plugin))}"></progress>`;
 }
 
-function concern(record, plugin, today, members) {
+function concern(record, plugin) {
+  const availability = record.availability;
   if (plugin.workflow === "lending") return record.progress.loan ? "Checked out" :
-    members.some(member => member.id === record.author) ? "Available" : "Lender unavailable";
+    availability.lenderActive ? "Available" : "Lender unavailable";
   if (plugin.workflow === "slots") {
-    const remaining = record.progress.slots.filter(slot => slot.date >= today && !slot.filled).length;
+    const remaining = availability.remaining;
     if (remaining) return remaining + (remaining === 1 ? " meal needed" : " meals needed");
     return record.progress.count === record.progress.total ? "Meals covered" : "No open dates";
   }
-  if (plugin.workflow === "pledge") return record.progress.amount >= record.progress.total ? "Goal reached" : "Pledges open";
+  if (plugin.workflow === "pledge") return availability.goalReached ? "Goal reached" : "Pledges open";
   if (plugin.workflow === "signup") {
-    const remaining = record.progress.total - record.progress.count;
+    const remaining = availability.remaining;
     return remaining ? remaining + (remaining === 1 ? " spot open" : " spots open") : "Filled";
   }
   return "";
@@ -166,9 +154,8 @@ function concern(record, plugin, today, members) {
 
 function card(state, record) {
   const plugin = pluginOf(state, record.plugin);
-  const today = circleToday(state);
-  const when = nextSlot(record, today, true) || record.data.date;
-  const status = concern(record, plugin, today, state.circle.members);
+  const when = record.availability.openDates?.[0] || record.data.date;
+  const status = concern(record, plugin);
   const blurb = record.description || record.data.menu || plugin.about;
   return `<article class="aid-card">
     <div class="card-top">
@@ -180,7 +167,7 @@ function card(state, record) {
     <div class="card-footer">
       <span class="card-date">${when ? icon("calendar", 15) + esc(shortDate(when)) + (record.data.time ? " · " + esc(hour(record.data.time)) : "") : esc(plugin.workflow === "lending" ? status : progressText(record, plugin))}</span>
       ${record.progress.mine ? `<span class="card-joined">${icon("check", 15)}${plugin.workflow === "pledge" ? "Pledged" : plugin.workflow === "lending" ? "Borrowing" : "Signed up"}</span>` : ""}
-      <a class="card-link" href="${activityUrl(record.id)}">${plugin.workflow === "slots" ? "View dates" : needsHelp(record, plugin, today, state.circle.members) ? esc(actionLabel(plugin, record)) : "View details"}</a>
+      <a class="card-link" href="${activityUrl(record.id)}">${plugin.workflow === "slots" ? "View dates" : record.availability.needsHelp ? esc(actionLabel(plugin, record)) : "View details"}</a>
     </div>
   </article>`;
 }
@@ -215,7 +202,7 @@ function scheduleRow(state, item) {
 function overview(state) {
   const { circle, account } = state;
   const today = circleToday(state);
-  const needs = circle.records.filter(record => needsHelp(record, pluginOf(state, record.plugin), today, circle.members)).slice(0, 4);
+  const needs = circle.records.filter(record => record.availability.needsHelp).slice(0, 4);
   const seen = new Set();
   const coming = schedule(state).filter(item => {
     if (item.date < today || seen.has(item.record.id)) return false;
@@ -260,13 +247,12 @@ export function pageHeading(title, detail, action = "", graphic = "") {
 }
 
 export function matchingRecords(state) {
-  const today = circleToday(state);
   const pluginId = state.route.page === "utility" ? state.route.id : state.filter;
   const query = state.query.trim().toLocaleLowerCase();
   return state.circle.records.filter(record => {
     if (pluginId !== "all" && record.plugin !== pluginId) return false;
     const plugin = pluginOf(state, record.plugin);
-    if (state.route.page === "board" && state.mode === "open" && !needsHelp(record, plugin, today, state.circle.members)) return false;
+    if (state.route.page === "board" && state.mode === "open" && !record.availability.needsHelp) return false;
     if (state.route.page === "board" && state.mode === "mine" && !record.progress.mine) return false;
     const content = [record.title, record.description, plugin.name, ...Object.values(record.data)].join(" ");
     return !query || content.toLocaleLowerCase().includes(query);
@@ -347,12 +333,10 @@ function calendar(state) {
 
 function commitmentPanel(state, record, plugin) {
   const progress = record.progress;
-  const today = circleToday(state);
+  const availability = record.availability;
   if (plugin.workflow === "lending") {
     const loan = progress.loan;
-    const lender = record.author === state.account.id;
-    const lenderActive = state.circle.members.some(member => member.id === record.author);
-    const canReturn = loan && (lender || loan.borrower === state.account.id);
+    const { lenderActive, canBorrow, canReturn } = availability;
     return `<section class="panel detail-panel">
       <h2>Availability</h2>
       <p class="card-joined">${esc(loan ? "Checked out" : lenderActive ? "Available to borrow" : "Lender unavailable")}</p>
@@ -363,7 +347,7 @@ function commitmentPanel(state, record, plugin) {
       <p class="detail-note">This listing and its loan details stay within your circle. The lender or borrower can mark the item returned.</p>
       ${!lenderActive ? '<p class="detail-note">The lender is no longer in this circle. New borrowing is unavailable; the current borrower can still mark the item returned.</p>' : ""}
       <div class="button-row">
-        ${!loan && !lender && lenderActive ? `<button class="btn btn-primary" data-action="borrow-item" data-id="${esc(record.id)}">${esc(actionLabel(plugin, record))}</button>` : ""}
+        ${canBorrow ? `<button class="btn btn-primary" data-action="borrow-item" data-id="${esc(record.id)}">${esc(actionLabel(plugin, record))}</button>` : ""}
         ${canReturn ? `<button class="btn btn-primary" data-action="return-item" data-id="${esc(record.id)}" data-loan-id="${esc(loan.id)}">Mark returned</button>` : ""}
         <button class="btn btn-outline" data-action="refresh-items">Refresh availability</button>
       </div>
@@ -376,14 +360,13 @@ function commitmentPanel(state, record, plugin) {
         <div><strong>${esc(fullDate(slot.date))}</strong>${record.data.time ? `<small>${esc(hour(record.data.time))}</small>` : ""}</div>
         ${slot.mine ? `<button class="btn btn-outline" data-action="commit" data-id="${esc(record.id)}" data-slot="${slot.date}" data-active="false">Release my slot</button>` :
           slot.filled ? `<span class="card-joined">${icon("check", 16)} ${slot.assignee ? esc(nameOf(state, slot.assignee)) : "Covered"}</span>` :
-          slot.date < today ? '<span class="quiet">Past date</span>' :
+          !availability.openDates.includes(slot.date) ? '<span class="quiet">Past date</span>' :
           `<button class="btn btn-sage" data-action="commit" data-id="${esc(record.id)}" data-slot="${slot.date}" data-active="true">Take this date</button>`}
       </li>`).join("")}</ul>
     </section>`;
   }
   if (plugin.workflow === "signup" || plugin.workflow === "pledge") {
     const pledge = plugin.workflow === "pledge";
-    const open = pledge || (!record.data.date || record.data.date >= today) && progress.count < progress.total;
     return `<section class="panel detail-panel">
       <h2>${pledge ? "Fundraising progress" : "Signups"}</h2>
       <p class="quiet">${esc(progressText(record, plugin))}</p>${progressBar(record, plugin)}
@@ -392,7 +375,7 @@ function commitmentPanel(state, record, plugin) {
       ${progress.participants?.length ? `<ul class="participant-list" aria-label="Signed up members">${progress.participants.map(id => `<li>${esc(nameOf(state, id))}</li>`).join("")}</ul>` : ""}
       <div class="button-row">
         ${pledge ? `<button class="btn btn-primary" data-action="pledge" data-id="${esc(record.id)}">${progress.mine ? "Update pledge" : "Make a pledge"}</button>` :
-          open && !progress.mine ? `<button class="btn btn-primary" data-action="commit" data-id="${esc(record.id)}" data-active="true">${esc(actionLabel(plugin, record))}</button>` : ""}
+          availability.canSignUp ? `<button class="btn btn-primary" data-action="commit" data-id="${esc(record.id)}" data-active="true">${esc(actionLabel(plugin, record))}</button>` : ""}
         ${progress.mine ? `<button class="btn btn-outline" data-action="commit" data-id="${esc(record.id)}" data-active="false">${pledge ? "Withdraw pledge" : "Cancel my signup"}</button>` : ""}
       </div>
     </section>`;
@@ -404,20 +387,17 @@ function detail(state) {
   const record = recordOf(state, state.route.id);
   if (!record) return empty("board", "This activity is unavailable.", "", '<a class="btn btn-outline" href="#/board">Return to the aid board</a>');
   const plugin = pluginOf(state, record.plugin);
-  const lending = plugin.workflow === "lending";
-  const canEdit = record.author === state.account.id || !lending && state.circle.role === "organizer";
   const related = state.circle.records.filter(item => item.id === record.related || item.related === record.id);
   const fields = plugin.fields.filter(field => record.data[field.id] && !["capacity", "goal"].includes(field.id));
   const isTwoColumns = plugin.workflow !== "list";
-  const canPublish = !demo && !lending && state.circle.role === "organizer";
   const publication = state.circle.publications?.find(item => item.recordId === record.id);
   return `<div class="detail-crumb"><a class="text-link" href="${appUrl(plugin.id)}">${esc(plugin.name)}</a><span>/</span><span>Activity details</span></div>
     <div class="detail-title">
       <div>${category(plugin)}<h1>${esc(record.title)}</h1><p class="quiet">Posted by ${esc(nameOf(state, record.author))}</p></div>
-      ${canEdit ? `<div class="button-row"><button class="btn btn-outline" data-action="edit" data-id="${esc(record.id)}">Edit activity</button>
-      <button class="icon-button bordered" data-action="remove-record" data-id="${esc(record.id)}" aria-label="Remove activity" ${lending && record.progress.loan ? 'disabled title="Mark the item returned before removing its listing"' : ""}>${icon("trash", 18)}</button></div>` : ""}
+      ${record.canEdit ? `<div class="button-row"><button class="btn btn-outline" data-action="edit" data-id="${esc(record.id)}">Edit activity</button>
+      <button class="icon-button bordered" data-action="remove-record" data-id="${esc(record.id)}" aria-label="Remove activity" ${!record.canRemove ? 'disabled title="Mark the item returned before removing its listing"' : ""}>${icon("trash", 18)}</button></div>` : ""}
     </div>
-    ${canPublish ? `<section class="panel detail-panel">
+    ${!demo && record.canPublish ? `<section class="panel detail-panel">
       <h2>Public listing</h2>
       ${publication ? `<p><a class="text-link" href="#/public-listing/${encodeURIComponent(publication.id)}">View public listing</a></p>` : ""}
       <div class="button-row">
@@ -449,12 +429,11 @@ export function chatLog(state, plugin) {
   return messages.length ? messages.map(message => {
     const name = nameOf(state, message.author);
     const own = message.author === state.account.id;
-    const canRemove = own || state.circle.role === "organizer";
     return `<article class="message${own ? " own-message" : ""}">
       ${avatar(name)}
       <div class="message-content"><div class="message-by"><strong>${esc(name)}${own ? " (you)" : ""}</strong>
         <time datetime="${esc(message.createdAt)}">${esc(timestamp(message.createdAt, state.circle.timeZone))}</time>
-        ${canRemove ? `<button class="icon-button delete-message" data-action="remove-message" data-id="${esc(message.id)}" aria-label="Remove message from ${esc(name)}">${icon("trash", 15)}</button>` : ""}
+        ${message.canRemove ? `<button class="icon-button delete-message" data-action="remove-message" data-id="${esc(message.id)}" aria-label="Remove message from ${esc(name)}">${icon("trash", 15)}</button>` : ""}
       </div><p class="preserve">${esc(message.body)}</p></div>
     </article>`;
   }).join("") : '<p class="quiet chat-empty">No messages yet. Start the conversation below.</p>';

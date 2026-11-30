@@ -39,7 +39,9 @@ class CircleStore
       SELECT id, role, expires_at AS "expiresAt" FROM invites
       WHERE circle_id=? AND expires_at>? ORDER BY expires_at DESC
     SQL
-    circle = { id: id, name: name, timeZone: zone, role: role, **workspace.view, members: members, invites: invites }
+    today = TZInfo::Timezone.get(zone).utc_to_local(Time.now.utc).to_date.iso8601
+    workspace_view = workspace.view(today: today, member_ids: members.pluck("id").to_set)
+    circle = { id: id, name: name, timeZone: zone, availabilityDate: today, role: role, **workspace_view, members: members, invites: invites }
     distros = DistroStore.new(data, user_id, role)
     circle[:distros] = distros.view if distros.enabled?
     circle[:publications] = PublicationStore.new(@db).for_circle(id) if role == "organizer"

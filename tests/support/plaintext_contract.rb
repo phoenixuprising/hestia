@@ -42,12 +42,16 @@ message = { "operation" => "message.send", "plugin" => "messages", "body" => "Fi
   message.merge("body" => {}), message.merge("id" => SecureRandom.uuid)].each { |input| invalid.call(input) }
 created = workspace.change(record)
 raise "Server did not assign UUID" unless created.fetch(:id).match?(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/)
-stored = workspace.view.fetch(:records).first
+view_options = { today: "2027-12-01", member_ids: ["fixture-author"] }
+stored = workspace.view(**view_options).fetch(:records).first
 raise "Capacity not normalized" unless stored.fetch("data").fetch("capacity") == 2
+raise "Upcoming signup unavailable" unless stored.fetch("availability") == { needsHelp: true, remaining: 2, canSignUp: true }
+past = workspace.view(**view_options.merge(today: "2027-12-02")).fetch(:records).first
+raise "Past signup still available" if past.fetch("availability").fetch(:canSignUp)
 plan = workspace.change(meal.merge("data" => meal["data"].merge("recipe" => "https://example.org")))
-raise "URL not normalized" unless workspace.view.fetch(:records).find { |r| r["id"] == plan[:id] }["data"]["recipe"] == "https://example.org/"
+raise "URL not normalized" unless workspace.view(**view_options).fetch(:records).find { |r| r["id"] == plan[:id] }["data"]["recipe"] == "https://example.org/"
 fund = workspace.change({ "operation" => "record.save", "plugin" => "fundraising", "title" => "Fixture fund", "data" => { "goal" => "350.25" } })
-raise "Money not normalized" unless workspace.view.fetch(:records).find { |r| r["id"] == fund[:id] }["data"]["goal"] == 35_025
+raise "Money not normalized" unless workspace.view(**view_options).fetch(:records).find { |r| r["id"] == fund[:id] }["data"]["goal"] == 35_025
 sent = workspace.change(message)
-raise "Message body missing" unless workspace.view.fetch(:messages).find { |m| m["id"] == sent[:id] }["body"] == "Fixture text"
+raise "Message body missing" unless workspace.view(**view_options).fetch(:messages).find { |m| m["id"] == sent[:id] }["body"] == "Fixture text"
 puts "Plaintext validation contract passed."

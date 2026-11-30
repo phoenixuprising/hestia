@@ -1,3 +1,6 @@
+// Workspace rules for the standalone demo, which runs without Rails.
+import { addDays, safeLink, todayIn } from "./display.mjs";
+
 export class RequestError extends Error {
   constructor(status, message) {
     super(message);
@@ -17,20 +20,6 @@ export function textValue(value, max, label, required = false) {
   return normalized;
 }
 
-export function todayIn(timeZone, now = Date.now()) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    year: "numeric", month: "2-digit", day: "2-digit", timeZone
-  }).formatToParts(now);
-  const read = name => parts.find(part => part.type === name).value;
-  return [read("year"), read("month").padStart(2, "0"), read("day").padStart(2, "0")].join("-");
-}
-
-export function addDays(date, days) {
-  const value = new Date(date + "T00:00:00Z");
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
-
 function validDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) &&
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value &&
@@ -42,16 +31,6 @@ export function dateSlots(start, end) {
   const days = [];
   for (let date = start; date <= end; date = addDays(date, 1)) days.push(date);
   return days;
-}
-
-export function safeLink(value) {
-  try {
-    const url = new URL(value);
-    if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) return url.href;
-  } catch {
-    return "";
-  }
-  return "";
 }
 
 function moneyValue(value, label) {
@@ -149,7 +128,40 @@ function summary(record, plugin, commitments, member, workspace) {
   };
 }
 
-export function workspaceView(workspace, plugins, member, members) {
+// The static demo supplies the same response fields as Rails using its local data.
+function availability(record, plugin, progress, member, memberIds, today) {
+  const upcoming = !record.data.date || record.data.date >= today;
+  switch (plugin.workflow) {
+    case "slots": {
+      const openDates = progress.slots.filter(slot => !slot.filled && slot.date >= today).map(slot => slot.date);
+      return { needsHelp: openDates.length > 0, remaining: openDates.length, openDates };
+    }
+    case "signup": {
+      const remaining = progress.total - progress.count;
+      const open = upcoming && remaining > 0;
+      return { needsHelp: open, remaining, canSignUp: open && !progress.mine };
+    }
+    case "pledge": {
+      const goalReached = progress.amount >= progress.total;
+      return { needsHelp: upcoming && !goalReached, goalReached };
+    }
+    case "lending": {
+      const lenderActive = memberIds.has(record.author);
+      const available = lenderActive && !progress.loan;
+      const lender = record.author === member.id;
+      return {
+        needsHelp: available, lenderActive, canBorrow: available && !lender,
+        canReturn: Boolean(progress.loan && (lender || progress.loan.borrower === member.id))
+      };
+    }
+    default:
+      return { needsHelp: false };
+  }
+}
+
+export function workspaceView(workspace, plugins, member, members, today = todayIn("UTC")) {
+  const memberIds = new Set(members.map(item => item.id));
+  const organizer = member.role === "organizer";
   const enabled = new Map(plugins.filter(plugin => workspace.enabled.includes(plugin.id)).map(plugin => [plugin.id, plugin]));
   const byRecord = new Map();
   for (const commitment of workspace.commitments) {
@@ -158,10 +170,19 @@ export function workspaceView(workspace, plugins, member, members) {
   }
   return {
     plugins: plugins.map(plugin => ({ ...plugin, enabled: enabled.has(plugin.id) })),
-    records: workspace.records.filter(record => enabled.has(record.plugin)).map(record => ({
-      ...record, progress: summary(record, enabled.get(record.plugin), byRecord.get(record.id) ?? [], member, workspace)
+    records: workspace.records.filter(record => enabled.has(record.plugin)).map(record => {
+      const plugin = enabled.get(record.plugin);
+      const progress = summary(record, plugin, byRecord.get(record.id) ?? [], member, workspace);
+      const lending = plugin.workflow === "lending";
+      const canEdit = record.author === member.id || !lending && organizer;
+      return {
+        ...record, progress, availability: availability(record, plugin, progress, member, memberIds, today),
+        canEdit, canRemove: canEdit && (!lending || !progress.loan), canPublish: organizer && !lending
+      };
+    }),
+    messages: workspace.messages.filter(message => enabled.has(message.plugin)).map(message => ({
+      ...message, canRemove: organizer || message.author === member.id
     })),
-    messages: workspace.messages.filter(message => enabled.has(message.plugin)),
     members
   };
 }
