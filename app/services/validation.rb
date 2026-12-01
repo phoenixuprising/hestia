@@ -7,7 +7,10 @@ module Validation
 
   def text(value, max, label, required: false)
     require!(value.nil? || value.is_a?(String), 400, "Invalid #{label}.")
-    normalized = value.to_s.sub(/\A[[:space:]\uFEFF]+/, "").sub(/[[:space:]\uFEFF]+\z/, "")
+    edge_whitespace = /\A[[:space:]\uFEFF]+/
+    normalized = value.to_s.sub(edge_whitespace, "")
+    # Reverse to keep the trailing trim anchored at the start of the search.
+    normalized = normalized.reverse.sub(edge_whitespace, "").reverse
     require!(!required || !normalized.empty?, 400, "#{label} is required.")
     require!(length(normalized) <= max, 400, "#{label} must be at most #{max} characters.")
     normalized
