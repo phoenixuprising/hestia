@@ -131,13 +131,27 @@ try {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   };
-  const wait = async (expression, isReady = Boolean) => {
+  const checks = {
+    darkBackground: 'Boolean(document.body && document.styleSheets.length && getComputedStyle(document.body).backgroundColor === "rgb(21, 30, 25)")',
+    appReady: 'Boolean(document.querySelector(\'[data-action="user-settings"]\')) && !document.querySelector("#app .boot")',
+    modalOpen: 'document.querySelector("#modal").open',
+    bootGone: '!document.querySelector("#app .boot")',
+    theme: 'document.documentElement.dataset.theme',
+    initialTheme: 'document.body && document.styleSheets.length && document.documentElement.dataset.theme',
+    toastVisible: '!document.querySelector("#toast").hidden',
+    loginForm: 'Boolean(document.querySelector(\'form[data-mode="login"]\'))',
+    formErrorVisible: '!document.querySelector(".form-error").hidden',
+    findCircle: 'document.querySelector("#app h1")?.textContent === "Find your circle"',
+    docsDark: 'getComputedStyle(document.body).color === "rgb(230, 238, 229)"'
+  };
+  const wait = async (condition, expected = true) => {
+    if (!Object.hasOwn(checks, condition)) throw new Error("Unknown browser condition: " + condition);
     const deadline = Date.now() + 10000;
     do {
-      if (isReady(await evaluate(expression))) return;
+      if (await evaluate(checks[condition]) === expected) return;
       await delay(25);
     } while (Date.now() < deadline);
-    throw new Error(`Browser condition timed out: ${expression}`);
+    throw new Error("Browser condition timed out: " + condition);
   };
   const screenshot = async name => {
     const result = await call("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
@@ -163,7 +177,7 @@ try {
     handlers.set("Fetch.requestPaused", [event => paused.push(event.requestId)]);
     await call("Fetch.enable", { patterns: [{ urlPattern: "*assets/*.js", resourceType: "Script", requestStage: "Request" }] });
     await call("Page.navigate", { url: origin + (mode === "demo" ? "/demo/" : "/") });
-    await wait("document.body && document.styleSheets.length && getComputedStyle(document.body).backgroundColor==='rgb(21, 30, 25)'");
+    await wait("darkBackground");
     assert.equal(await evaluate("document.querySelector('#app .boot')?.textContent"), "Opening Hestia…");
     assert.equal((await theme()).theme, "dark");
     await screenshot(`${mode}-dark-before-app`);
@@ -171,11 +185,11 @@ try {
     for (const requestId of paused) await call("Fetch.continueRequest", { requestId });
     await call("Fetch.disable");
     await call("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-    await wait("document.querySelector('[data-action=\"user-settings\"]') && !document.querySelector('#app .boot')");
+    await wait("appReady");
     await screenshot(`${mode}-dark-desktop`);
     await contrast(mode + '-dark-desktop');
     await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
-    await wait("document.querySelector('#modal').open");
+    await wait("modalOpen");
     await select("light");
     assert.equal((await theme()).theme, "light");
     await contrast(mode + '-light-settings');
@@ -183,7 +197,7 @@ try {
     await contrast(mode + '-light-disabled-controls');
     await evaluate("document.querySelector('[data-setting=appearance]').disabled=false;document.querySelector('#modal .btn-primary').disabled=false");
     await call("Page.reload");
-    await wait("!document.querySelector('#app .boot')");
+    await wait("bootGone");
     assert.equal((await theme()).theme, "light", "UI preference did not survive reload");
     await media(true);
     assert.equal((await theme()).theme, "light", "OS overrode explicit Light");
@@ -191,9 +205,9 @@ try {
     await contrast(mode + '-light-desktop');
     await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
     await select("system");
-    await wait("document.documentElement.dataset.theme==='dark'");
+    await wait("theme", "dark");
     await media(false);
-    await wait("document.documentElement.dataset.theme==='light'");
+    await wait("theme", "light");
     await select("dark");
     await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await screenshot(`${mode}-dark-mobile-settings`);
@@ -208,7 +222,7 @@ try {
       await screenshot('demo-dark-mobile-activity-form');
       await contrast('demo-dark-mobile-activity-form');
       await evaluate("document.querySelector('[name=title]').value='Synthetic appearance check';document.querySelector('[name=f-date]').value='2030-01-05';document.querySelector('[name=f-capacity]').value='2';document.querySelector('form[data-form=activity]').requestSubmit()");
-      await wait("!document.querySelector('#toast').hidden");
+      await wait("toastVisible");
       await screenshot('demo-dark-mobile-status');
       await contrast('demo-dark-mobile-status');
     }
@@ -225,16 +239,13 @@ try {
     handlers.set('Fetch.requestPaused', [event => paused.push(event.requestId)]);
     await call('Fetch.enable', { patterns: [{ urlPattern: '*assets/*.js', resourceType: 'Script', requestStage: 'Request' }] });
     await call('Page.navigate', { url: origin });
-    await wait(
-      "document.body && document.styleSheets.length && document.documentElement.dataset.theme",
-      actualTheme => actualTheme === scenario.theme
-    );
+    await wait("initialTheme", scenario.theme);
     assert.equal(await evaluate("document.querySelector('#app .boot')?.textContent"), 'Opening Hestia…');
     await screenshot(scenario.name);
     results.push({ scenario: scenario.name, initialPaint: await theme() });
     for (const requestId of paused) await call('Fetch.continueRequest', { requestId });
     await call('Fetch.disable');
-    await wait("document.querySelector('form[data-mode=\"login\"]')");
+    await wait("loginForm");
     if (scenario.name === 'blocked-storage-before-app') {
       await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
       await select('dark');
@@ -242,28 +253,28 @@ try {
       assert.match(await evaluate("document.querySelector('#appearance-status').textContent"), /storage is unavailable/);
       await screenshot('blocked-storage-session-choice');
       await call('Page.reload');
-      await wait("document.querySelector('form[data-mode=\"login\"]')");
+      await wait("loginForm");
       assert.equal((await theme()).theme, 'light');
     }
     await call('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   }
   await media(true);
   await call("Page.navigate", { url: origin });
-  await wait("document.querySelector('form[data-mode=\"login\"]')");
+  await wait("loginForm");
   await evaluate("document.querySelector('[name=handle]').value='fixture-user';document.querySelector('[name=password]').value='synthetic-fixture';document.querySelector('form[data-form=auth]').requestSubmit()");
-  await wait("!document.querySelector('.form-error').hidden");
+  await wait("formErrorVisible");
   await screenshot("signin-dark-mobile-error");
   await contrast('signin-dark-mobile-error');
   assert.deepEqual(apiWrites, ["/api/login"], "Appearance settings caused a server write");
   session = { account: { id: "fixture-account", handle: "fixture-user", name: "Member" }, circles: [], needsSetup: false };
   await call("Page.reload");
-  await wait("document.querySelector('#app h1')?.textContent==='Find your circle'");
+  await wait("findCircle");
   await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
   assert.equal(await evaluate("document.querySelector('#modal').open"), true, "Signed-in account without circles cannot open User settings");
   await screenshot("account-user-settings");
   await call("Page.navigate", { url: origin + "/docs/index.html" });
   await media(true);
-  await wait("getComputedStyle(document.body).color==='rgb(230, 238, 229)'");
+  await wait("docsDark");
   await screenshot("docs-system-dark-mobile");
   await contrast('docs-system-dark-mobile');
   await writeFile(path.join(output, "results.json"), JSON.stringify({ results, apiWrites, errors, expectedNetworkErrors }, null, 2));
