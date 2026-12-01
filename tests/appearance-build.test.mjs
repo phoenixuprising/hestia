@@ -24,9 +24,9 @@ test("production and demo emit a synchronous same-origin appearance bootstrap be
     assert.ok(html.indexOf(bootstrap[0]) < html.indexOf('<script type="module"'), `${mode}: app precedes bootstrap`);
     assert.equal(await readFile(path.join(output, bootstrap[1]), "utf8"), await readFile(path.join(root, "web/public/appearance.js"), "utf8"));
     assert.match(html, /script-src 'self'/);
-    assert.doesNotMatch(html, /unsafe-inline|<script[^>]*>\s*[^<\s]/);
+    assert.doesNotMatch(html, /unsafe-inline|<script[^>]*>\s*[^<\s]/i);
     const docs = await readFile(path.join(output, "docs/index.html"), "utf8");
     assert.match(docs, /script-src 'none'/);
-    assert.doesNotMatch(docs, /<script/);
+    assert.doesNotMatch(docs, /<script/i);
   }
 });
