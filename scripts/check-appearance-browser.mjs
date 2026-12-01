@@ -155,7 +155,7 @@ try {
     handlers.set("Fetch.requestPaused", [event => paused.push(event.requestId)]);
     await call("Fetch.enable", { patterns: [{ urlPattern: "*assets/*.js", resourceType: "Script", requestStage: "Request" }] });
     await call("Page.navigate", { url: origin + (mode === "demo" ? "/demo/" : "/") });
-    await wait("document.body && document.styleSheets.length && getComputedStyle(document.body).backgroundColor==='rgb(21, 30, 25)'");
+    await wait("document.body && document.styleSheets.length && getComputedStyle(document.body).backgroundColor==='rgb(34, 37, 34)'");
     assert.equal(await evaluate("document.querySelector('#app .boot')?.textContent"), "Opening Hestia…");
     assert.equal((await theme()).theme, "dark");
     await screenshot(`${mode}-dark-before-app`);
@@ -252,7 +252,7 @@ try {
   await screenshot("account-user-settings");
   await call("Page.navigate", { url: origin + "/docs/index.html" });
   await media(true);
-  await wait("getComputedStyle(document.body).color==='rgb(230, 238, 229)'");
+  await wait("getComputedStyle(document.body).color==='rgb(222, 223, 214)'");
   await screenshot("docs-system-dark-mobile");
   await contrast('docs-system-dark-mobile');
   await writeFile(path.join(output, "results.json"), JSON.stringify({ results, apiWrites, errors, expectedNetworkErrors }, null, 2));

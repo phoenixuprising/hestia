@@ -16,7 +16,7 @@
     if (theme) document.documentElement.dataset.theme = theme;
     else document.documentElement.removeAttribute("data-theme");
     const color = document.querySelector('meta[name="theme-color"]');
-    if (color) color.content = theme === "dark" ? "#151e19" : "#f7f8f3";
+    if (color) color.content = theme === "dark" ? "#222522" : "#eae7df";
   };
   apply();
   const changed = () => { if (preference === "system") apply(); };

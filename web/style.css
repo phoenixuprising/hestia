@@ -1,29 +1,29 @@
 :root {
   color-scheme: light dark;
-  --canvas: light-dark(#f7f8f3, #151e19);
-  --paper: light-dark(#fffefa, #1a251e);
-  --white: light-dark(#fff, #1e2a23);
-  --ink: light-dark(#202d25, #e6eee5);
-  --muted: light-dark(#59685d, #b3c1b4);
-  --line: light-dark(#e2e7de, #415347);
-  --green: light-dark(#24563d, #9ed3ae);
-  --green-dark: light-dark(#19442f, #c3e5c9);
-  --green-soft: light-dark(#e7efe6, #2b4032);
-  --on-accent: light-dark(#fff, #14251b);
-  --danger: light-dark(#9c382d, #ffaaa1);
-  --danger-fill: light-dark(#9c382d, #a83a30);
-  --danger-hover: light-dark(#7e271e, #8d2d25);
-  --surface-soft: light-dark(#f7f9f5, #243429);
-  --surface-hover: light-dark(#eef2eb, #304638);
-  --surface-active: light-dark(#e7efe3, #304d39);
-  --control-line: light-dark(#829183, #78927d);
-  --avatar-bg: light-dark(#e5eddf, #354a3a);
-  --avatar-ink: light-dark(#345845, #d6ead7);
-  --focus: light-dark(#437a55, #b1e4ba);
-  --backdrop: light-dark(#20382c70, #040906b3);
-  --account-glow: light-dark(#ddeadd, #2b4433);
-  --toast-bg: light-dark(#234d38, #b2dbba);
-  --toast-ink: light-dark(#fff, #15251b);
+  --canvas: light-dark(#eae7df, #222522);
+  --paper: light-dark(#efede6, #272a27);
+  --white: light-dark(#f3f1ea, #2d302d);
+  --ink: light-dark(#303831, #dedfd6);
+  --muted: light-dark(#525e54, #afb7ab);
+  --line: light-dark(#d7d8ce, #444c43);
+  --green: light-dark(#3c604a, #a6bea8);
+  --green-dark: light-dark(#304e3b, #bed0bb);
+  --green-soft: light-dark(#e0e6da, #343f35);
+  --on-accent: light-dark(#f3f1ea, #232b24);
+  --danger: light-dark(#91453b, #e1a79e);
+  --danger-fill: light-dark(#91453b, #9b443a);
+  --danger-hover: light-dark(#763329, #84372e);
+  --surface-soft: light-dark(#e9ebe3, #303730);
+  --surface-hover: light-dark(#e3e7dd, #384339);
+  --surface-active: light-dark(#dce5d8, #3d4a3e);
+  --control-line: light-dark(#7a867a, #78887a);
+  --avatar-bg: light-dark(#dce4d7, #3b483d);
+  --avatar-ink: light-dark(#3b5845, #c8d8c5);
+  --focus: light-dark(#4d7358, #a8c4a9);
+  --backdrop: light-dark(#282e2870, #141713b3);
+  --account-glow: light-dark(#dce3d6, #303a31);
+  --toast-bg: light-dark(#3b5844, #a9c0a7);
+  --toast-ink: light-dark(#f3f1ea, #232b24);
   --display: Georgia, "Noto Serif", serif;
   --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --radius: 16px;
@@ -140,11 +140,11 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .btn-primary:hover { background: var(--green-dark); border-color: var(--green-dark); }
 .btn-outline, .bordered { border-color: var(--control-line); background: var(--white); color: var(--ink); }
 .btn-outline:hover, .bordered:hover { background: var(--green-soft); }
-.btn-cream { background: #f5f3e7; color: #234635; }
-.btn-cream:hover { background: #fffdf3; }
+.btn-cream { background: #e3e4d7; color: #304e3b; }
+.btn-cream:hover { background: #edeee3; }
 .btn-sage { background: var(--green-soft); color: var(--green-dark); }
 .btn-sage:hover { background: var(--surface-active); }
-.btn-danger { color: #fff; background: var(--danger-fill); }
+.btn-danger { color: #f3f1ea; background: var(--danger-fill); }
 .btn-danger:hover { background: var(--danger-hover); }
 .btn:disabled:hover, .icon-button:disabled:hover { color: var(--muted); background: var(--surface-soft); border-color: var(--control-line); }
 .btn-link { color: var(--green); }
@@ -154,13 +154,13 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .content { max-width: 1460px; margin: 0 auto; padding: 29px clamp(18px, 3vw, 42px) 48px; }
 .hero {
   min-height: 240px; position: relative; display: flex; align-items: center; overflow: hidden; border-radius: 19px;
-  background-color: #173b2c; color: #fcfcf0;
-  background-image: linear-gradient(90deg, #183d2f 1%, #183d2fed 26%, #183d2fab 45%, #183d2f24 68%, #183d2f0d 100%), url("./assets/community-table.webp");
+  background-color: #303d33; color: #eaece1;
+  background-image: linear-gradient(90deg, #303d33 1%, #303d33f5 26%, #303d33dc 45%, #303d3350 68%, #303d3320 100%), url("./assets/community-table.webp");
   background-size: cover; background-position: center, center 51%;
 }
 .hero-content { position: relative; padding: 30px clamp(22px, 4vw, 50px); max-width: 55%; }
-.hero h1 { color: #fffde9; font-size: clamp(2.4rem, 4.2vw, 4.15rem); letter-spacing: -.05em; }
-.hero p { color: #e4ede3; margin: 12px 0 20px; font-size: 1rem; line-height: 1.45; }
+.hero h1 { color: #eeeee2; font-size: clamp(2.4rem, 4.2vw, 4.15rem); letter-spacing: -.05em; }
+.hero p { color: #dce2d5; margin: 12px 0 20px; font-size: 1rem; line-height: 1.45; }
 .hero-break { display: none; }
 .hero .btn { min-height: 39px; }
 
@@ -182,12 +182,12 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
   background: var(--tone-bg); color: var(--tone-text);
 }
 .utility-icon { width: 42px; height: 42px; border-radius: 11px; }
-.tone-peach { --tone-bg: light-dark(#fae8d9, #4b3426); --tone-text: light-dark(#885328, #f3c49e); --tone-fill: light-dark(#b57549, #d6a47c); }
-.tone-mint { --tone-bg: light-dark(#e4f1e7, #294333); --tone-text: light-dark(#32614a, #b4dfc0); --tone-fill: light-dark(#5c926d, #8ebf9d); }
-.tone-gold { --tone-bg: light-dark(#f8efd6, #443c24); --tone-text: light-dark(#725925, #ecd694); --tone-fill: light-dark(#a48640, #c9b16f); }
-.tone-sage { --tone-bg: light-dark(#e7eee0, #34432d); --tone-text: light-dark(#416142, #c4dcb2); --tone-fill: light-dark(#649365, #a3bc91); }
-.tone-lavender { --tone-bg: light-dark(#eee9f7, #3d324c); --tone-text: light-dark(#695188, #d8bfee); --tone-fill: light-dark(#9476b1, #b69bce); }
-.tone-blue { --tone-bg: light-dark(#e8eff7, #2b3c4d); --tone-text: light-dark(#385e80, #bbd8f1); --tone-fill: light-dark(#648caf, #92b8d8); }
+.tone-peach { --tone-bg: light-dark(#ebe0d4, #46392f); --tone-text: light-dark(#794e32, #d5b19a); --tone-fill: light-dark(#a36545, #bc977e); }
+.tone-mint { --tone-bg: light-dark(#dfe8e0, #37443b); --tone-text: light-dark(#3c5e48, #b2cbb7); --tone-fill: light-dark(#557b60, #8cac94); }
+.tone-gold { --tone-bg: light-dark(#eae3cf, #443e31); --tone-text: light-dark(#6e552a, #d0bf93); --tone-fill: light-dark(#8c7038, #b6a474); }
+.tone-sage { --tone-bg: light-dark(#e2e7d9, #3d4435); --tone-text: light-dark(#4b6044, #bdcba8); --tone-fill: light-dark(#657e56, #9faa87); }
+.tone-lavender { --tone-bg: light-dark(#e7e0ed, #403848); --tone-text: light-dark(#664e7a, #c6b4d5); --tone-fill: light-dark(#866b9d, #a894b9); }
+.tone-blue { --tone-bg: light-dark(#dfe7ee, #35414a); --tone-text: light-dark(#3d5d77, #aec4d7); --tone-fill: light-dark(#567d9b, #91adc3); }
 .card-status { font-size: .725rem; color: var(--muted); font-weight: 650; text-align: right; }
 .aid-card h3 { color: var(--ink); min-height: 1.22em; }
 .aid-card h3 a:hover { color: var(--green); text-decoration: underline; }
@@ -355,7 +355,7 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 .field select { padding-right: 33px; }
 .form-error { color: var(--danger); font-size: .875rem; margin: 4px 0 0; }
 .toast { position: fixed; bottom: 17px; right: 17px; max-width: min(94vw, 390px); z-index: 50; color: var(--toast-ink); background: var(--toast-bg); border-radius: 10px; padding: 10px 15px; box-shadow: 0 4px 20px #14261b30; font-size: .875rem; }
-.toast-error { background: var(--danger-fill); color: #fff; }
+.toast-error { background: var(--danger-fill); color: #f3f1ea; }
 
 @media (max-width: 1190px) {
   .shell { grid-template-columns: 215px minmax(0, 1fr); }
@@ -386,7 +386,7 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
   .top-actions { gap: 6px; }
   .breadcrumbs > a:first-child, .breadcrumbs > span { display: none; }
   .content { padding: 15px 12px 30px; }
-  .hero { min-height: 228px; border-radius: 14px; background-position: center, 57% center; background-image: linear-gradient(90deg, #173b2cf5, #173b2cb5 53%, #173b2c32), url("./assets/community-table.webp"); }
+  .hero { min-height: 228px; border-radius: 14px; background-position: center, 57% center; background-image: linear-gradient(90deg, #303d33fa, #303d33d9 53%, #303d335e), url("./assets/community-table.webp"); }
   .hero-content { max-width: 88%; padding: 20px; }
   .hero h1 { font-size: clamp(2rem, 9vw, 3rem); }
   .hero-break { display: initial; }
