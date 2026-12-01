@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 function inspectContrast() {
   const rgb = color => color.match(/[\d.]+/g).map(Number);
@@ -130,44 +131,27 @@ try {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   };
-  const wait = async (condition, value) => {
-    const { result: { objectId } } = await call("Runtime.evaluate", { expression: "globalThis" });
-    const result = await call("Runtime.callFunctionOn", {
-      objectId,
-      functionDeclaration: `function (condition, value) {
-        const checks = {
-          darkBackground: () => document.body && document.styleSheets.length
-            && getComputedStyle(document.body).backgroundColor === "rgb(21, 30, 25)",
-          appReady: () => document.querySelector('[data-action="user-settings"]') && !document.querySelector("#app .boot"),
-          modalOpen: () => document.querySelector("#modal").open,
-          bootGone: () => !document.querySelector("#app .boot"),
-          theme: () => document.documentElement.dataset.theme === value,
-          initialTheme: () => document.body && document.styleSheets.length && document.documentElement.dataset.theme === value,
-          toastVisible: () => !document.querySelector("#toast").hidden,
-          loginForm: () => document.querySelector('form[data-mode="login"]'),
-          formErrorVisible: () => !document.querySelector(".form-error").hidden,
-          findCircle: () => document.querySelector("#app h1")?.textContent === "Find your circle",
-          docsDark: () => getComputedStyle(document.body).color === "rgb(230, 238, 229)"
-        };
-        if (!Object.hasOwn(checks, condition)) throw new Error("Unknown browser condition: " + condition);
-        const passes = checks[condition];
-        return new Promise((resolve, reject) => {
-          const end = Date.now() + 10000;
-          const check = () => {
-            if (passes()) resolve(true);
-            else if (Date.now() > end) reject(new Error("Browser condition timed out: " + condition));
-            else setTimeout(check, 25);
-          };
-          check();
-        });
-      }`,
-      arguments: [{ value: condition }, value === undefined ? {} : { value }],
-      returnByValue: true,
-      awaitPromise: true
-    });
-    await call("Runtime.releaseObject", { objectId });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
-    return result.result.value;
+  const checks = {
+    darkBackground: 'Boolean(document.body && document.styleSheets.length && getComputedStyle(document.body).backgroundColor === "rgb(21, 30, 25)")',
+    appReady: 'Boolean(document.querySelector(\'[data-action="user-settings"]\')) && !document.querySelector("#app .boot")',
+    modalOpen: 'document.querySelector("#modal").open',
+    bootGone: '!document.querySelector("#app .boot")',
+    theme: 'document.documentElement.dataset.theme',
+    initialTheme: 'document.body && document.styleSheets.length && document.documentElement.dataset.theme',
+    toastVisible: '!document.querySelector("#toast").hidden',
+    loginForm: 'Boolean(document.querySelector(\'form[data-mode="login"]\'))',
+    formErrorVisible: '!document.querySelector(".form-error").hidden',
+    findCircle: 'document.querySelector("#app h1")?.textContent === "Find your circle"',
+    docsDark: 'getComputedStyle(document.body).color === "rgb(230, 238, 229)"'
+  };
+  const wait = async (condition, expected = true) => {
+    if (!Object.hasOwn(checks, condition)) throw new Error("Unknown browser condition: " + condition);
+    const deadline = Date.now() + 10000;
+    do {
+      if (await evaluate(checks[condition]) === expected) return;
+      await delay(25);
+    } while (Date.now() < deadline);
+    throw new Error("Browser condition timed out: " + condition);
   };
   const screenshot = async name => {
     const result = await call("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
