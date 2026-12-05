@@ -12,7 +12,7 @@ COPY .storybook ./.storybook
 RUN npm run build:storybook \
   && find storybook-static -type f \( -name '*.map' -o -name 'project.json' \) -delete
 
-FROM ruby:4.0.0-slim-bookworm AS gems
+FROM ruby:4.0.10-slim-bookworm AS gems
 RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential \
   && rm -rf /var/lib/apt/lists/*
@@ -26,7 +26,7 @@ COPY --from=frontend /app/storybook-static ./storybook-static
 COPY build/storybook-csp-manifest.rb ./build/
 RUN bundle exec ruby build/storybook-csp-manifest.rb
 
-FROM ruby:4.0.0-slim-bookworm
+FROM ruby:4.0.10-slim-bookworm
 WORKDIR /app
 RUN useradd --uid 1000 --user-group --create-home hestia && install -d -m 0700 -o hestia -g hestia /data
 COPY --chown=hestia:hestia --from=gems /usr/local/bundle /usr/local/bundle
