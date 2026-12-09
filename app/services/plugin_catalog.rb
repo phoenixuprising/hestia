@@ -1,6 +1,6 @@
 module PluginCatalog
   TYPES = %w[text textarea date time number money url choice].freeze
-  WORKFLOWS = %w[list signup slots pledge chat lending distro].freeze
+  WORKFLOWS = %w[list signup slots pledge lending distro].freeze
   TONES = %w[peach mint gold sage lavender blue].freeze
   ICONS = %w[meal calendar pot notebook heart car message box hand leaf].freeze
   RESERVED = { "date" => "date", "endDate" => "date", "time" => "time",
@@ -13,7 +13,12 @@ module PluginCatalog
     builtin = JSON.parse(Rails.root.join("web/common/builtins.json").read)
     directory = ENV.fetch("PLUGIN_DIR", Rails.root.join("plugins").to_s)
     installed = Dir.glob(File.join(directory, "*.json")).sort.filter_map do |path|
-      JSON.parse(File.read(path)) if File.file?(path) && !path.end_with?(".example.json")
+      next unless File.file?(path) && !path.end_with?(".example.json")
+
+      plugin = JSON.parse(File.read(path))
+      next if plugin.is_a?(Hash) && plugin["workflow"] == "chat"
+
+      plugin
     end
     @plugins = (builtin + installed).each_with_index.map do |plugin, index|
       validate!(plugin)

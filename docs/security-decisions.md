@@ -12,15 +12,15 @@ Rails receives passwords during setup/sign-in over the configured origin; produc
 
 | Data | Current protection | What a native database copy can reveal |
 | --- | --- | --- |
-| Messages, activity details, profiles, circle settings | Membership checks, encrypted storage, HTTPS in transit | Ciphertext, row IDs, and ciphertext sizes |
+| Activity details, profiles, circle settings | Membership checks, encrypted storage, HTTPS in transit | Ciphertext, row IDs, and ciphertext sizes |
 | Membership, commitments, pledges, item loans | Membership checks, encrypted roles and workspace content, serialized writes | Row relationships and ciphertext sizes |
 | Credentials | Encrypted scrypt password verifiers and usernames, keyed username lookup, random token digests | Lookup and token digests, account relationships, and expiry timestamps |
 | Public listings | Explicitly submitted public copy, encrypted title, summary, and time | Index fields including published dates and IDs |
 | Distros | Membership checks, encrypted workspace, explicit public copies, hashed guest edit tokens | Ciphertext and its size |
 
-Rails and the instance operator can read private content with the storage key. A copy of the encrypted database without the key exposes the indexes and metadata listed above. Keep the key outside the database and backups. [Storage implementation](../app/services/storage_encryption.rb)
+The prioritized threat is a reader with a database copy but without Rails or the storage key (for example, a separate database operator): that reader cannot reveal encrypted content, but can see the indexes and remaining metadata listed above. Rails and the instance operator can read current private content with the mounted storage key. Rails or an operator with the key can still read legacy stored Messages content; the app does not serve it, and it is not purged. Keep the key outside the database and backups. [Storage implementation](../app/services/storage_encryption.rb)
 
-Rails checks membership on every private circle read/write and organizer privileges on membership, settings, invitations, and publication actions. A former member loses future app access but can retain previously copied content. New members can read existing circle history. Removing a member cancels outstanding invitations and releases commitments; it does not delete their messages/activities or pretend borrowed physical items have been returned. [Circle authorization](../app/services/circle_store.rb) · [Workspace rules](../app/services/workspace.rb)
+Rails checks membership on every private circle read/write and organizer privileges on membership, settings, invitations, and publication actions. A former member loses future app access but can retain previously copied content. New members can read existing circle history. Removing a member cancels outstanding invitations and releases commitments; it does not delete their activities or pretend borrowed physical items have been returned. [Circle authorization](../app/services/circle_store.rb) · [Workspace rules](../app/services/workspace.rb)
 
 ### Explicit public copies and item sharing
 

@@ -211,8 +211,6 @@ function overview(state) {
     seen.add(item.record.id);
     return true;
   }).slice(0, 3);
-  const lastMessage = circle.messages.at(-1);
-  const conversation = lastMessage ? pluginOf(state, lastMessage.plugin) : circle.plugins.find(plugin => plugin.enabled && plugin.workflow === "chat");
   const firstName = account.name.trim().split(/\s+/)[0];
   return `<section class="hero">
     <div class="hero-content">
@@ -234,11 +232,6 @@ function overview(state) {
           <a class="panel-link" href="${workspaceHref(state.circle.id, "calendar")}">View calendar</a>
         </div>
       </section>
-      ${conversation ? `<section aria-label="Recent conversation" class="panel update-panel">
-        <div class="update-heading">${categoryIcon(conversation, 18)}<h3>Circle conversation</h3></div>
-        ${lastMessage ? `<p><strong>${esc(nameOf(state, lastMessage.author))}</strong> · ${esc(lastMessage.body)}</p>` : '<p>Start a conversation with your circle.</p>'}
-        <a class="text-link" href="${appUrl(state, conversation.id)}">Open messages</a>
-      </section>` : ""}
     </aside>
   </div>`;
 }
@@ -270,7 +263,7 @@ function filters(state, board = false) {
       <label class="search-field">${icon("search", 17)}<span class="sr-only">Search activities</span><input data-filter="query" type="search" value="${esc(state.query)}" placeholder="Search activities"></label>
       ${board ? `<label class="select-wrap"><span class="sr-only">Filter by utility</span><select data-filter="plugin">
         <option value="all">All utilities</option>
-        ${state.circle.plugins.filter(plugin => plugin.enabled && !["chat", "distro"].includes(plugin.workflow)).map(plugin => `<option value="${esc(plugin.id)}" ${state.filter === plugin.id ? "selected" : ""}>${esc(plugin.name)}</option>`).join("")}
+        ${state.circle.plugins.filter(plugin => plugin.enabled && plugin.workflow !== "distro").map(plugin => `<option value="${esc(plugin.id)}" ${state.filter === plugin.id ? "selected" : ""}>${esc(plugin.name)}</option>`).join("")}
       </select>${icon("chevron", 16)}</label>` : ""}
     </div>
   </div>`;
@@ -284,7 +277,6 @@ function board(state) {
 function utility(state) {
   const plugin = pluginOf(state, state.route.id);
   if (!plugin?.enabled) return empty("grid", "This utility is unavailable.", "Check the utility directory to see what your circle uses.", `<a class="btn btn-outline" href="${workspaceHref(state.circle.id, "directory")}">Utility directory</a>`);
-  if (plugin.workflow === "chat") return chat(state, plugin);
   return pageHeading(plugin.name, plugin.about, "", categoryIcon(plugin, 25)) +
     filters(state) + `<div id="activity-results">${cardGrid(state, matchingRecords(state), "No " + plugin.name.toLowerCase() + " to show.")}</div>`;
 }
@@ -426,34 +418,6 @@ function detail(state) {
     </div>`;
 }
 
-export function chatLog(state, plugin) {
-  const messages = state.circle.messages.filter(message => message.plugin === plugin.id);
-  return messages.length ? messages.map(message => {
-    const name = nameOf(state, message.author);
-    const own = message.author === state.account.id;
-    return `<article class="message${own ? " own-message" : ""}">
-      ${avatar(name)}
-      <div class="message-content"><div class="message-by"><strong>${esc(name)}${own ? " (you)" : ""}</strong>
-        <time datetime="${esc(message.createdAt)}">${esc(timestamp(message.createdAt, state.circle.timeZone))}</time>
-        ${message.canRemove ? `<button class="icon-button delete-message" data-action="remove-message" data-id="${esc(message.id)}" aria-label="Remove message from ${esc(name)}">${icon("trash", 15)}</button>` : ""}
-      </div><p class="preserve">${esc(message.body)}</p></div>
-    </article>`;
-  }).join("") : '<p class="quiet chat-empty">No messages yet. Start the conversation below.</p>';
-}
-
-function chat(state, plugin) {
-  return pageHeading(plugin.name, "A group conversation for " + state.circle.name + ".", "", categoryIcon(plugin, 25)) +
-    `<section class="panel chat-panel">
-      <div class="chat-log" id="chat-log" aria-label="Conversation history">${chatLog(state, plugin)}</div>
-      <form data-form="message" data-id="${esc(plugin.id)}" class="chat-compose">
-        <label class="sr-only" for="message-body">Message</label>
-        <textarea id="message-body" name="body" rows="2" maxlength="2000" required placeholder="Write to your circle"></textarea>
-        <button class="btn btn-primary" type="submit">${icon("send", 17)} Send</button>
-        <p class="form-error" role="alert" hidden></p>
-      </form>
-    </section>`;
-}
-
 function directory(state) {
   const { canManage } = state.circle;
   return pageHeading("Utility directory", "Choose the tools your circle uses on its board and calendar.") +
@@ -495,9 +459,9 @@ function members(state) {
 function privacy() {
   return pageHeading("Privacy", demo ? "This private demo uses sample data." : "Your circle is invitation-only.") +
     `<div class="privacy-stack">
-      ${demo ? `<section class="panel detail-panel"><h2>Browser-only demo</h2><p>Demo changes are stored in this browser. Use sample details as you explore. A self-hosted instance enables real accounts, invitations, and group messages.</p></section>` : ""}
-      <section class="panel detail-panel"><h2>Access</h2><p>Organizers create single-use invitations. Members sign in with a username and password and choose the display name shown to the circle. Activities and messages are visible to members of that circle.</p></section>
-      <section class="panel detail-panel"><h2>Data on your server</h2><p>Hestia stores messages, activity details, display names, and circle settings without end-to-end encryption. Circle membership controls app access, but the server operator and anyone with a database backup can read this content. Use HTTPS to protect data in transit. Passkeys and PRF-based encryption are deferred.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
+      ${demo ? `<section class="panel detail-panel"><h2>Browser-only demo</h2><p>Demo changes are stored in this browser. Use sample details as you explore. A self-hosted instance enables real accounts and invitations.</p></section>` : ""}
+      <section class="panel detail-panel"><h2>Access</h2><p>Organizers create single-use invitations. Members sign in with a username and password and choose the display name shown to the circle. Activities are visible to members of that circle.</p></section>
+      <section class="panel detail-panel"><h2>Data on your server</h2><p>Hestia stores activity details, display names, and circle settings without end-to-end encryption. Circle membership controls app access, but the server operator and anyone with a database backup can read this content. Use HTTPS to protect data in transit. Passkeys and PRF-based encryption are deferred.</p><p>Hestia makes no analytics requests. Recipe links open only when a member clicks them.</p></section>
     </div>`;
 }
 

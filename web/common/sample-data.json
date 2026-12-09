@@ -161,29 +161,6 @@
         "member": "nia",
         "amount": 1
       }
-    ],
-    "messages": [
-      {
-        "id": "m1",
-        "plugin": "messages",
-        "author": "mara",
-        "body": "The pantry got an extra box of greens. I’ll bring it to the kitchen shift.",
-        "createdAt": -3600000
-      },
-      {
-        "id": "m2",
-        "plugin": "messages",
-        "author": "sam",
-        "body": "Thanks, Mara! I’ll bring the stock pot and some containers.",
-        "createdAt": -1200000
-      },
-      {
-        "id": "m3",
-        "plugin": "messages",
-        "author": "nia",
-        "body": "I added the soup and serving count to Meal planning. There are still a few prep spots open.",
-        "createdAt": -720000
-      }
     ]
   },
   "members": [

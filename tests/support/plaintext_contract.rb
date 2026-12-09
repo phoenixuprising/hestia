@@ -38,9 +38,6 @@ end
 invalid.call({ "operation" => "record.save", "plugin" => "meal-trains", "title" => "Fixture train",
   "data" => { "date" => "2027-12-01", "endDate" => "2028-02-01" } })
 invalid.call({ "operation" => "record.save", "plugin" => "fundraising", "title" => "Fixture fund", "data" => { "goal" => "-10" } })
-message = { "operation" => "message.send", "plugin" => "messages", "body" => "Fixture text" }
-[message.merge("envelope" => {}), message.merge("body" => " "), message.merge("body" => "x" * 2_001),
-  message.merge("body" => {}), message.merge("id" => SecureRandom.uuid)].each { |input| invalid.call(input) }
 created = workspace.change(record)
 raise "Server did not assign UUID" unless created.fetch(:id).match?(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/)
 view_options = { member_ids: ["fixture-author"] }
@@ -70,8 +67,15 @@ plan = workspace.change(meal.merge("data" => meal["data"].merge("recipe" => "htt
 raise "URL not normalized" unless workspace.view(**view_options).fetch(:records).find { |r| r["id"] == plan[:id] }["data"]["recipe"] == "https://example.org/"
 fund = workspace.change({ "operation" => "record.save", "plugin" => "fundraising", "title" => "Fixture fund", "data" => { "goal" => "350.25" } })
 raise "Money not normalized" unless workspace.view(**view_options).fetch(:records).find { |r| r["id"] == fund[:id] }["data"]["goal"] == 35_025
-sent = workspace.change(message)
-raise "Message body missing" unless workspace.view(**view_options).fetch(:messages).find { |m| m["id"] == sent[:id] }["body"] == "Fixture text"
+legacy_messages = [{ "id" => "legacy-message", "body" => "Preserve exactly", "author" => "legacy-author", "createdAt" => "2020-01-01T00:00:00Z" }]
+data["messages"] = Marshal.load(Marshal.dump(legacy_messages))
+data.fetch("enabled") << "messages"
+legacy_workspace = Workspace.new(data, "fixture-author", "organizer", today: "2027-12-01")
+legacy_workspace.change(record.merge("title" => "Write beside legacy messages"))
+raise "Legacy messages were changed by workspace write" unless data.fetch("messages") == legacy_messages
+legacy_view = legacy_workspace.view(**view_options)
+raise "Legacy messages leaked into workspace view" if legacy_view.key?(:messages) || legacy_view.key?("messages")
+raise "Legacy messages plugin leaked into workspace view" if legacy_view.fetch(:plugins).any? { |plugin| plugin["id"] == "messages" }
 circle = { "id" => "fixture-circle", "name" => "Fixture circle", "time_zone" => "America/Denver", "role" => "member" }
 store = CircleStore.new(Object.new.tap { |db| def db.execute(*) = [] })
 before_midnight = store.view(circle, "fixture-author", data, now: Time.utc(2026, 12, 1, 6, 59, 59))

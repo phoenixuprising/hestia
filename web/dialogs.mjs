@@ -18,7 +18,7 @@ function finish(label, danger = false) {
 }
 
 export function chooseUtility(state) {
-  const plugins = state.circle.plugins.filter(plugin => plugin.enabled && !["chat", "distro"].includes(plugin.workflow));
+  const plugins = state.circle.plugins.filter(plugin => plugin.enabled && plugin.workflow !== "distro");
   return frame("New activity", plugins.length ?
     `<div class="chooser">${plugins.map(plugin => `<button class="chooser-button" data-action="new-entry" data-id="${esc(plugin.id)}">
       <span class="utility-icon tone-${esc(plugin.tone)}">${icon(plugin.icon, 20)}</span>

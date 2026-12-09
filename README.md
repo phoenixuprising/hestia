@@ -1,6 +1,6 @@
 # Hestia
 
-Hestia is a self-hostable mutual aid workspace. A circle has a shared member list, aid board, calendar, and conversation. New activities use the same form and signup patterns across utilities. Link a menu to a cooking shift, a ride to an event, or any activity to another activity in the same circle.
+Hestia is a self-hostable mutual aid workspace. A circle has a shared member list, aid board, and calendar. New activities use the same form and signup patterns across utilities. Link a menu to a cooking shift, a ride to an event, or any activity to another activity in the same circle.
 
 | Utility | What members can do |
 | --- | --- |
@@ -10,7 +10,6 @@ Hestia is a self-hostable mutual aid workspace. A circle has a shared member lis
 | Meal planning | Share menus, servings, and a recipe link from Mealie or another source |
 | Fundraising | Set a USD goal and add, update, or withdraw pledges |
 | Rides | Ask for a driver or offer passenger seats |
-| Messages | Post to the circle’s group conversation |
 
 Hestia uses Ruby on Rails for its API, with SQLite by default or configurable PostgreSQL, and Vite to build the browser frontend. Readability is the primary reason for using Ruby. See the [architecture overview](docs/architecture.md).
 
@@ -130,21 +129,21 @@ With Docker Compose, run the seed command inside the app container.
 docker compose exec app bin/seed your-username
 ```
 
-Use the same database backend and connection settings for the seed command as for the app (including `DB_PATH` for SQLite or the PostgreSQL settings). Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, messages, and item-sharing listings from the browser demo. The sample enables Item sharing and includes an available drill and a checked-out ladder; normal new circles keep Item sharing disabled. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
+Use the same database backend and connection settings for the seed command as for the app (including `DB_PATH` for SQLite or the PostgreSQL settings). Reload the app and choose **Northside Mutual Aid (Sample)** from the circle picker. The script makes your account the sample circle’s organizer and fills it with fictional people, linked activities, signups, pledges, and item-sharing listings from the browser demo. The sample enables Item sharing and includes an available drill and a checked-out ladder; normal new circles keep Item sharing disabled. Dates are calculated when you seed the circle. The fictional members have no sign-in credentials.
 
 The command creates one sample circle per username. Rerunning it preserves the circle, including edits, original dates, and active loans. Existing sample circles are not automatically updated with new sample data.
 
 ## Data and access
 
 - Accounts use a username, password, and display name. The app requires no email, phone number, or third-party identity.
-- The server checks circle membership for every circle read or write. Organizers manage membership and enabled utilities. Members can edit or delete their own activities and messages.
+- The server checks circle membership for every circle read or write. Organizers manage membership and enabled utilities. Members can edit or delete their own activities.
 - Passwords are salted and hashed with scrypt. Sessions and invites use random tokens whose hashes are stored in the configured database. Cookies are HTTP-only, same-site, and secure at an HTTPS origin. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 - Hestia encrypts private records and transfer files using an operator-held key. Rails decrypts content for authorized use. Database IDs, relationships, expiry timestamps, and public calendar dates remain visible in raw database copies, so use encrypted database storage and encrypt native backups as well. [Storage details](docs/security-decisions.md#server-side-encryption-at-rest)
 - Signing in on another browser gives normal access without generating, exporting, transferring, or importing encryption keys. Passkey authentication and PRF-based encryption are deferred; no account recovery/reset feature is added.
-- Removing a member revokes future app access, cancels outstanding invitations, and releases the member’s commitments. Their messages and activities stay in the circle. Organizers can remove other activities, but item-sharing listings remain lender-managed. Fundraising displays aggregate pledges to the circle and each member’s own amount.
+- Removing a member revokes future app access, cancels outstanding invitations, and releases the member’s commitments. Their activities stay in the circle. Organizers can remove other activities, but item-sharing listings remain lender-managed. Fundraising displays aggregate pledges to the circle and each member’s own amount.
 - The app makes no analytics or tracking requests. Recipe URLs are optional outbound links and load only when clicked. Fundraising tracks pledges, and members arrange payment separately.
 
-This starter targets small circles on a single host. It has a group conversation per chat utility. Keep a copy of account credentials in a password manager. Email-based account recovery is unavailable.
+This starter targets small circles on a single host. Keep a copy of account credentials in a password manager. Email-based account recovery is unavailable.
 
 ### Publish an activity
 
@@ -174,7 +173,6 @@ The manifest defines the fields and action shown in the utility. Rails validates
 | `signup` | `capacity` of type `number` | Capacity-limited signups |
 | `slots` | `date` and `endDate` of type `date` | One member per day in a window of up to 45 days |
 | `pledge` | `goal` of type `money` | Totals and per-member pledges in USD |
-| `chat` | Empty `fields` array | One group conversation per circle for this utility |
 | `lending` | None | One active borrower per item, lender-managed listings, lender/borrower returns, circle-only |
 
 Use a unique lowercase `id`, a `name`, a `singular` label, an `about` description, an `icon`, a `tone`, a `workflow`, and a `fields` array. Participation workflows also require an `action` label. Field types include `text`, `textarea`, `date`, `time`, `number`, `money`, `url`, and `choice`. A choice field has an `options` array of strings. Add a `date` field with that exact ID to make an activity appear on the calendar. A `time` field adds the local start time. The [manifest validator](web/common/plugins.mjs) lists the supported icons, colors, and field constraints.

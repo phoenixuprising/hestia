@@ -121,19 +121,22 @@ try {
   await owner.click('[data-action="new"]');
   await owner.form('form[data-form="activity"]', { title: "Browser activity fixture", description: "<script>window.privateContentExecuted=true</script>", "f-date": "2027-12-01", "f-capacity": "3" });
   await owner.wait(() => !document.querySelector('#modal').open && document.querySelector('h1')?.textContent === 'Browser activity fixture');
+  assert.equal(await owner.evaluate(() => document.querySelector('#app').textContent.includes('<script>window.privateContentExecuted=true</script>')),
+    true, "Activity description is present as escaped text");
   const activityRoute = await owner.evaluate(() => location.pathname);
   assert.match(activityRoute, /^\/circles\/[a-f0-9-]{36}\/activities\/[a-f0-9-]{36}$/);
-  assert.equal(await owner.evaluate(() => window.privateContentExecuted === undefined && !document.querySelector('#app script')), true);
+  assert.equal(await owner.evaluate(() => window.privateContentExecuted === undefined && !document.querySelector('#app script')),
+    true, "Escaped description did not execute as script");
   await owner.screenshot("owner-activity");
   await owner.navigate(workspacePath + "/utilities/messages");
-  await owner.wait(() => !!document.querySelector('form[data-form=message]'));
-  const body = "Browser chat fixture <img src=x onerror=window.privateContentExecuted=true>";
-  await owner.form("form[data-form=message]", { body });
-  await owner.wait(body => document.querySelector('#chat-log')?.textContent.includes(body), body);
-  assert.equal(await owner.evaluate(() => window.privateContentExecuted === undefined && !document.querySelector('#chat-log img')), true);
+  await owner.wait(() => document.querySelector('.empty strong')?.textContent === 'This utility is unavailable.');
+  assert.equal(await owner.evaluate(() => !document.querySelector('[data-form=message]') && !document.querySelector('#chat-log')),
+    true, "No chat UI is present");
+  await owner.navigate(workspacePath + "/utilities/events");
+  await owner.wait(() => !!document.querySelector('.sidebar'));
   await owner.click('[data-action="edit-profile"]');
   await owner.form("form[data-form=profile]", { name: "Browser Owner Updated" });
-  await owner.wait(() => !document.querySelector('#modal').open && document.querySelector('#chat-log')?.textContent.includes('Browser Owner Updated'));
+  await owner.wait(() => !document.querySelector('#modal').open && document.body.textContent.includes('Browser Owner Updated'));
   await owner.click('[data-action="invite"]');
   await owner.form("form[data-form=invite]", { role: "member" });
   await owner.wait(() => !!document.querySelector('#invite-link'));
@@ -153,10 +156,9 @@ try {
   await member.wait(() => !!document.querySelector('form[data-mode=register]'));
   await member.form("form[data-form=auth]", { handle: "browsermember", name: "Browser Member", password });
   await member.wait(() => !!document.querySelector('.sidebar'));
-  await member.navigate(workspacePath + "/utilities/messages");
-  await member.wait(body => document.querySelector('#chat-log')?.textContent.includes(body), body);
-  await member.form("form[data-form=message]", { body: "Member reply fixture" });
-  await member.wait(() => document.querySelector('#chat-log')?.textContent.includes('Member reply fixture'));
+  await member.navigate(activityRoute);
+  await member.wait(() => document.querySelector('h1')?.textContent === 'Browser activity fixture');
+  assert.equal(await member.evaluate(() => !document.querySelector('[data-form=message]') && !document.querySelector('#chat-log')), true);
   const fresh = await browser();
   await fresh.navigate(activityRoute);
   await fresh.wait(() => !!document.querySelector('form[data-mode=login]'));
@@ -169,10 +171,11 @@ try {
   await fresh.click('[data-action="edit"]');
   await fresh.form("form[data-form=activity]", { title: "Edited from fresh browser" });
   await fresh.wait(() => !document.querySelector('#modal').open && document.querySelector('h1')?.textContent === 'Edited from fresh browser');
-  await fresh.navigate(workspacePath + "/utilities/messages");
-  await fresh.wait(() => document.querySelector('#chat-log')?.textContent.includes('Member reply fixture'));
+  await fresh.navigate(activityRoute);
+  await fresh.wait(() => document.querySelector('h1')?.textContent === 'Edited from fresh browser');
+  assert.equal(await fresh.evaluate(() => !document.querySelector('[data-form=message]') && !document.querySelector('#chat-log')), true);
   assert.doesNotMatch(await fresh.evaluate(() => document.querySelector('#app').textContent), /Unlock encryption|Unlock chat|Encryption key|Back up encryption key/);
-  await fresh.screenshot("fresh-browser-chat");
+  await fresh.screenshot("fresh-browser-private-activity");
   await fresh.navigate(workspacePath + "/members");
   await fresh.wait(() => !!document.querySelector('[data-action=remove-member]'));
   await fresh.click('[data-action="remove-member"]');
@@ -183,7 +186,7 @@ try {
   assert.equal(await owner.evaluate(() => localStorage.getItem('hestia-encryption-key-v1:synthetic-account')), "preserve-old-storage");
   assert.equal(requests.some(route => /account-encryption-key|invite-keys|activity-key/.test(route)), false);
   assert.deepEqual(errors, [], "Browser exceptions, CSP errors, or unexpected network errors");
-  await writeFile(path.join(output, "results.json"), JSON.stringify({ checks: ["setup", "activity create/edit", "plaintext escaping", "chat", "profile", "single-token invitation", "public startup without private data", "member registration", "fresh-profile wrong/correct login", "history without keys", "member removal", "legacy browser key preserved", "no WebCrypto or crypto API calls"], errors }, null, 2));
+  await writeFile(path.join(output, "results.json"), JSON.stringify({ checks: ["setup", "private activity create/edit and rendering", "activity text escaping", "no chat UI", "profile", "single-token invitation", "public startup without private data", "member registration and private activity access", "fresh-profile wrong/correct login and private activity reopening", "member removal", "legacy browser key preserved", "no WebCrypto or crypto API calls"], errors }, null, 2));
   console.log("Basic-login real-browser checks passed; evidence: tmp/basic-login-browser/");
 } catch (error) { failure = error; }
 finally {

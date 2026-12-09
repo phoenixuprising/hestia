@@ -51,9 +51,5 @@ module SampleSeed
       slot = commitment["slot"]
       commitment["slot"] = (today + slot).iso8601 if slot.is_a?(Integer)
     end
-    workspace.fetch("messages").each do |message|
-      message["author"] = identities.fetch(message["author"])
-      message["createdAt"] = (now + Rational(message.fetch("createdAt"), 1_000)).iso8601(3)
-    end
   end
 end
