@@ -16,8 +16,8 @@
     "build:storybook": "storybook build --output-dir storybook-static"
   },
   "devDependencies": {
-    "@storybook/html-vite": "10.6.9",
-    "storybook": "10.6.9",
+    "@storybook/html-vite": "11.0.2",
+    "storybook": "11.0.2",
     "vite": "8.4.1"
   }
 }
