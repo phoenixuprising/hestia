@@ -1,17 +1,15 @@
+import { cardGrid, renderSettingsContent } from "../../web/views.mjs";
 import { palettes } from "../palette.js";
-import { cardGrid } from "../../web/views.mjs";
-import { profileForm, userSettings } from "../../web/dialogs.mjs";
-
-import { dialogStory } from "./dialog-story.js";
 
 export default { title: "Hestia/Interface" };
 
 export const UserSettings = {
-  render: dialogStory(userSettings("light", "playful", palettes))
-};
-
-export const Profile = {
-  render: dialogStory(profileForm({ name: "Rowan Fixture" }))
+  render: () => {
+    const main = document.createElement("main");
+    main.className = "content";
+    main.innerHTML = renderSettingsContent({ preference: "light", palette: "playful", palettes }, { name: "Rowan Fixture", handle: "rowan" });
+    return main;
+  }
 };
 
 export const AidBoardEmpty = {

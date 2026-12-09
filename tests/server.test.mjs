@@ -49,6 +49,13 @@ test("circle access, commitments, installed plugins, and persisted private activ
   assert.match(script.headers.get("content-type"), /javascript/);
   assert.ok((await script.text()).length > 0);
 
+  const settings = await fetch(origin + "/user-settings");
+  assert.equal(settings.status, 200);
+  assert.equal(settings.headers.get("cache-control"), "no-store");
+  const settingsShell = await settings.text();
+  assert.match(settingsShell, /data-route="\{&quot;page&quot;:&quot;user-settings&quot;\}"/);
+  assert.doesNotMatch(settingsShell, /data-action="user-settings"|data-form="profile"/);
+
   async function api(route, { body, cookie, status = 200, site = origin } = {}) {
     const headers = cookie ? { Cookie: cookie } : {};
     const options = body ? {

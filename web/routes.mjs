@@ -5,6 +5,7 @@ const path = (...parts) => "/" + parts.map(encodeURIComponent).join("/");
 export function pageHref({ page, circleId, id, entryId, target, calendar }) {
   if (demo) return "#" + path(page, ...(id ? [id] : []));
   switch (page) {
+    case "user-settings": return "/user-settings";
     case "public": return "/public";
     case "public-calendar": return "/public/calendar";
     case "public-listing": return path("public", "listings", id);

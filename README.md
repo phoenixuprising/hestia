@@ -89,7 +89,7 @@ Open the app at `APP_ORIGIN`, which defaults to [http://localhost:8080](http://l
 
 ## Appearance
 
-Open **User settings** from the sign-in page, workspace navigation, or page footer to choose **Light**, **Dark**, or **System**. System is the default and follows live device/OS appearance changes. An explicit choice takes precedence and is applied before the app's initial render, including in the browser demo.
+After signing in, open **User Settings** with the gear beside **Sign out** in the workspace sidebar. The page lets you choose **Light**, **Dark**, or **System**; System is the default and follows live device/OS appearance changes. On supported accounts, edit your display name inline on the same page; your username is shown read-only. Appearance and palette controls are browser-only and do not change your account or circle.
 
 Appearance is saved only in this browser's local storage for this instance, not in your account or circle. It also applies before sign-in. On a shared browser, the choice is shared by people using that browser profile; it does not follow you to another device. Blocked storage defaults to System; a change still applies for the current page and a message explains that it cannot be saved. Invalid saved values are treated as System.
 

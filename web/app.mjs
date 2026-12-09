@@ -3,7 +3,7 @@ import { pageHref } from "./routes.mjs";
 import { todayIn } from "./common/display.mjs";
 import { demo } from "./config.mjs";
 import { brand, cardGrid, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs"
-import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, profileForm, publicationForm, userSettings } from "./dialogs.mjs";
+import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, publicationForm } from "./dialogs.mjs";
 import { createDistroHandlers, filterDistroAllergens, updateDistroInputs } from "./distro-actions.mjs";
 import { loadDistroPage, renderDistros } from "./distro-views.mjs";
 
@@ -64,7 +64,7 @@ function pathFor(action = "") {
 function currentRoute() {
   if (!demo) return history.state?.route ?? initialRoute;
   const [page, id] = location.hash.slice(2).split("/");
-  const valid = ["overview", "board", "calendar", "utility", "activity", "directory", "members", "privacy"].includes(page);
+  const valid = ["overview", "board", "calendar", "utility", "activity", "directory", "members", "privacy", "user-settings"].includes(page);
   return { page: valid ? page : "overview", id };
 }
 
@@ -101,13 +101,13 @@ function navigate(route) {
 function renderPrivateRoute() {
   const { page, entryId } = state.route;
   const result = page === "distros" && entryId && state.circle ? loadDistroPage(state, request, render) : render();
-  if (page === "distros") document.querySelector("#main")?.focus();
+  if (["distros", "user-settings"].includes(page)) document.querySelector("#main")?.focus();
   return result;
 }
 
 function render() {
   app.innerHTML = state.distroPublic ? `<div class="distro-public-shell">${brand()}<main id="main" tabindex="-1">${renderDistros(state)}</main></div>` : state.publicPage ? renderPublic(state.publicPage, Boolean(state.account)) :
-    state.circle ? renderWorkspace(state) : renderAccount(state);
+    state.circle ? renderWorkspace(state, window.hestiaAppearance) : renderAccount(state, window.hestiaAppearance);
 }
 
 async function loadPublicDistro() {
@@ -291,8 +291,6 @@ const actions = {
   ...distroHandlers.action,
   menu: toggleMenu,
   close: closeModal,
-  "user-settings": () => showModal(userSettings(window.hestiaAppearance.preference, window.hestiaAppearance.palette, window.hestiaAppearance.palettes)),
-  "edit-profile": () => { if (!demo && state.account) showModal(profileForm(state.account)); },
   new() {
     const plugin = state.route.page === "utility" ? pluginOf(state, state.route.id) : null;
     if (plugin?.enabled) showModal(activityForm(state, plugin));
@@ -459,7 +457,7 @@ const forms = {
     const result = await request("/api/" + mode, data);
     if (mode === "register") state.inviteCode = "";
     state.authMode = "";
-    await fillFromSession(result, mode === "login" && Boolean(state.route.circleId));
+    await fillFromSession(result, mode === "login" && (Boolean(state.route.circleId) || state.route.page === "user-settings"));
   },
   async profile(_form, values) {
     const session = await request("/api/profile", { name: values.name });
@@ -467,8 +465,7 @@ const forms = {
     state.account = session.account;
     state.circles = session.circles;
     if (circleId) updateCircle(await request("/api/circles/" + encodeURIComponent(circleId)));
-    closeModal();
-    render();
+    renderPrivateRoute();
     note("Profile updated.");
   },
   async activity(form, values) {
@@ -626,7 +623,7 @@ async function refreshCircle() {
     const updated = await request(pathFor());
     if (state.route !== route || state.circle !== before || working || modal.open) return;
     updateCircle(updated);
-    if (updated.availabilityDate !== before.availabilityDate) return render();
+    if (updated.availabilityDate !== before.availabilityDate && state.route.page !== "user-settings") return render();
   } catch (error) {
     if (error.status === 401 || error.status === 404) {
       const session = await request("/api/session").catch(() => null);

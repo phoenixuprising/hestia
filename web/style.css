@@ -110,11 +110,11 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 }
 .nav-link:hover { background: var(--surface-hover); color: var(--green-dark); }
 .nav-link.is-active { background: var(--surface-active); color: var(--green-dark); font-weight: 720; }
-.profile-edit { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .sidebar-footer { margin-top: auto; padding-top: 13px; }
 .profile { display: flex; align-items: center; gap: 10px; margin-top: 11px; padding: 12px 4px 0; border-top: 1px solid var(--line); }
 .profile > .avatar { background: var(--avatar-bg); color: var(--avatar-ink); }
-.profile .icon-button { width: 31px; height: 31px; }
+.profile .icon-button { flex: 0 0 31px; width: 31px; height: 31px; }
+.profile .icon-button[aria-current="page"] { background: var(--surface-active); color: var(--green-dark); }
 
 .workspace { min-width: 0; }
 .topbar {
@@ -298,6 +298,9 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .related-row .utility-icon { width: 28px; height: 28px; border-radius: 7px; }
 .privacy-stack { max-width: 760px; display: grid; gap: 13px; }
 .privacy-stack p { color: var(--muted); }
+.settings-panels { display: grid; gap: 14px; max-width: 620px; }
+.settings-panels [role="status"]:empty { margin: 0; }
+.settings-panels .form-stack { gap: 10px; }
 
 .directory-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .utility-card { padding: 17px; display: flex; flex-direction: column; gap: 8px; }
