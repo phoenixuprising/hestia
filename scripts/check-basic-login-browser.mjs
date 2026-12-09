@@ -130,9 +130,12 @@ try {
   await owner.screenshot("owner-activity");
   await owner.navigate(workspacePath + "/utilities/events");
   await owner.wait(() => !!document.querySelector('.sidebar'));
-  await owner.click('[data-action="edit-profile"]');
-  await owner.form("form[data-form=profile]", { name: "Browser Owner Updated" });
-  await owner.wait(() => !document.querySelector('#modal').open && document.body.textContent.includes('Browser Owner Updated'));
+  await owner.click('a[aria-label="User settings"]');
+  await owner.wait(() => location.pathname === '/user-settings' && !!document.querySelector('form[data-form=profile]'));
+  await owner.form('form[data-form=profile]', { name: 'Browser Owner Updated' });
+  await owner.wait(() => location.pathname === '/user-settings' && document.querySelector('.profile-label strong')?.textContent === 'Browser Owner Updated');
+  await owner.navigate(workspacePath + '/utilities/events');
+  await owner.wait(() => !!document.querySelector('.sidebar'));
   await owner.click('[data-action="invite"]');
   await owner.form("form[data-form=invite]", { role: "member" });
   await owner.wait(() => !!document.querySelector('#invite-link'));

@@ -3,6 +3,7 @@ Rails.application.routes.draw do
   meal = /#{uuid}\.\d{1,9}/
   month = /\d{4}-(0[1-9]|1[0-2])/
   scope controller: :pages, format: false do
+    get "user-settings", action: :show, defaults: { page: "user-settings" }
     get "public", action: :show, defaults: { page: "public" }
     get "public/calendar", action: :show, defaults: { page: "public-calendar" }
     get "public/listings/:id", action: :show, defaults: { page: "public-listing" }, constraints: { id: uuid }

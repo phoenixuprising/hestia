@@ -50,7 +50,13 @@ const root = process.cwd();
 const output = path.join(root, "tmp", "appearance-browser");
 await mkdir(output, { recursive: true });
 const profile = await mkdtemp(path.join(output, "chrome-"));
-let session = { account: null, circles: [], needsSetup: true };
+const accountSession = { account: { id: "fixture-account", handle: "fixture-user", name: "Member" }, circles: [], needsSetup: false };
+const guestSession = { account: null, circles: [], needsSetup: false };
+let session = accountSession;
+let releaseScripts;
+let scriptsReady;
+const pauseScripts = () => { scriptsReady = new Promise(resolve => { releaseScripts = resolve; }); };
+const resumeScripts = () => { releaseScripts?.(); scriptsReady = undefined; };
 const apiWrites = [];
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, "http://localhost");
@@ -65,10 +71,13 @@ const server = createServer(async (request, response) => {
   const demo = url.pathname.startsWith("/demo/");
   const name = demo ? url.pathname.slice(6) : url.pathname.slice(1);
   try {
-    const file = path.join(root, demo ? "dist" : "public", name || "index.html");
+    const settings = !demo && url.pathname === "/user-settings";
+    const file = path.join(root, demo ? "dist" : "public", settings ? "index.html" : name || "index.html");
     const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp" }[path.extname(file)] || "application/octet-stream";
+    const contents = await readFile(file);
+    if (url.pathname.includes("/assets/") && mime === "text/javascript") await scriptsReady;
     response.writeHead(200, { "Content-Type": mime });
-    response.end(await readFile(file));
+    response.end(settings ? contents.toString().replace('<div id="app">', '<div id="app" data-route="{&quot;page&quot;:&quot;user-settings&quot;}">') : contents);
   } catch { response.writeHead(404).end(); }
 });
 server.listen(0, "127.0.0.1");
@@ -132,10 +141,9 @@ try {
     return result.result.value;
   };
   const checks = {
-    darkBackground: 'Boolean(document.body && document.styleSheets.length && getComputedStyle(document.body).backgroundColor === "rgb(21, 30, 25)")',
-    appReady: 'Boolean(document.querySelector(\'[data-action="user-settings"]\')) && !document.querySelector("#app .boot")',
-    modalOpen: 'document.querySelector("#modal").open',
-    bootGone: '!document.querySelector("#app .boot")',
+    darkBackground: 'Boolean(document.body && document.styleSheets.length && getComputedStyle(document.body).backgroundColor === "rgb(32, 35, 45)")',
+    appReady: 'Boolean(document.querySelector(\'a[aria-label="User settings"]\'))',
+    settingsPage: 'Boolean(document.querySelector("[data-setting=appearance]") && document.querySelector("#app h1")?.textContent === "User Settings" && !document.querySelector("#modal").open)',
     theme: 'document.documentElement.dataset.theme',
     initialTheme: 'document.body && document.styleSheets.length && document.documentElement.dataset.theme',
     toastVisible: '!document.querySelector("#toast").hidden',
@@ -148,7 +156,11 @@ try {
     if (!Object.hasOwn(checks, condition)) throw new Error("Unknown browser condition: " + condition);
     const deadline = Date.now() + 10000;
     do {
-      if (await evaluate(checks[condition]) === expected) return;
+      try {
+        if (await evaluate(checks[condition]) === expected) return;
+      } catch (error) {
+        if (!/Cannot find context|Execution context was destroyed|Inspected target navigated/.test(error.message)) throw error;
+      }
       await delay(25);
     } while (Date.now() < deadline);
     throw new Error("Browser condition timed out: " + condition);
@@ -162,6 +174,14 @@ try {
     await evaluate(`document.querySelector('[data-setting="appearance"]').value=${JSON.stringify(choice)};document.querySelector('[data-setting="appearance"]').dispatchEvent(new Event('change',{bubbles:true}))`);
   };
   const theme = () => evaluate("({theme:document.documentElement.dataset.theme, background:getComputedStyle(document.body).backgroundColor,scheme:getComputedStyle(document.documentElement).colorScheme})");
+  const openSettings = async () => {
+    await evaluate(`document.querySelector('a[aria-label="User settings"]').click()`);
+    await wait("settingsPage");
+  };
+  const assertGuest = async () => {
+    await wait("loginForm");
+    assert.equal(await evaluate(`Boolean(document.querySelector('a[aria-label="User settings"], [data-setting=appearance], [data-form=profile]'))`), false);
+  };
   const results = [];
   const contrast = async label => {
     const samples = await evaluate(`(${inspectContrast.toString()})()`);
@@ -173,37 +193,31 @@ try {
     await call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await media(false);
     const { identifier } = await call("Page.addScriptToEvaluateOnNewDocument", { source: "localStorage.setItem('hestia-appearance-v1','dark')" });
-    const paused = [];
-    handlers.set("Fetch.requestPaused", [event => paused.push(event.requestId)]);
-    await call("Fetch.enable", { patterns: [{ urlPattern: "*assets/*.js", resourceType: "Script", requestStage: "Request" }] });
+    pauseScripts();
     await call("Page.navigate", { url: origin + (mode === "demo" ? "/demo/" : "/") });
     await wait("darkBackground");
     assert.equal(await evaluate("document.querySelector('#app .boot')?.textContent"), "Opening Hestia…");
     assert.equal((await theme()).theme, "dark");
     await screenshot(`${mode}-dark-before-app`);
     results.push({ mode, initialPaint: await theme(), appStillPaused: true });
-    for (const requestId of paused) await call("Fetch.continueRequest", { requestId });
-    await call("Fetch.disable");
+    resumeScripts();
     await call("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     await wait("appReady");
     await screenshot(`${mode}-dark-desktop`);
     await contrast(mode + '-dark-desktop');
-    await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
-    await wait("modalOpen");
+    await openSettings();
     await select("light");
     assert.equal((await theme()).theme, "light");
     await contrast(mode + '-light-settings');
-    await evaluate("document.querySelector('[data-setting=appearance]').disabled=true;document.querySelector('#modal .btn-primary').disabled=true");
+    await evaluate("document.querySelector('[data-setting=appearance]').disabled=true");
     await contrast(mode + '-light-disabled-controls');
-    await evaluate("document.querySelector('[data-setting=appearance]').disabled=false;document.querySelector('#modal .btn-primary').disabled=false");
     await call("Page.reload");
-    await wait("bootGone");
+    await wait("settingsPage");
     assert.equal((await theme()).theme, "light", "UI preference did not survive reload");
     await media(true);
     assert.equal((await theme()).theme, "light", "OS overrode explicit Light");
     await screenshot(`${mode}-light-desktop`);
     await contrast(mode + '-light-desktop');
-    await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
     await select("system");
     await wait("theme", "dark");
     await media(false);
@@ -215,7 +229,8 @@ try {
     await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     results.push({ mode, keyboardFocus: await evaluate("({tag:document.activeElement.tagName,outline:getComputedStyle(document.activeElement).outlineStyle})") });
-    await evaluate("document.querySelector('#modal [data-action=\"close\"]').click()");
+    await call("Page.navigate", { url: origin + (mode === "demo" ? "/demo/" : "/") });
+    await wait("appReady");
     await screenshot(`${mode}-dark-mobile`);
     if (mode === "demo") {
       await evaluate("document.querySelector('[data-action=new]').click();document.querySelector('[data-action=new-entry][data-id=events]').click()");
@@ -227,7 +242,7 @@ try {
       await contrast('demo-dark-mobile-status');
     }
   }
-  session = { account: null, circles: [], needsSetup: false };
+  session = guestSession;
   for (const scenario of [
     { name: 'light-before-app-opposite-os', seed: "localStorage.setItem('hestia-appearance-v1','light')", dark: true, theme: 'light' },
     { name: 'system-dark-before-app', seed: "localStorage.removeItem('hestia-appearance-v1')", dark: true, theme: 'dark' },
@@ -235,42 +250,43 @@ try {
   ]) {
     await media(scenario.dark);
     const { identifier } = await call('Page.addScriptToEvaluateOnNewDocument', { source: scenario.seed });
-    const paused = [];
-    handlers.set('Fetch.requestPaused', [event => paused.push(event.requestId)]);
-    await call('Fetch.enable', { patterns: [{ urlPattern: '*assets/*.js', resourceType: 'Script', requestStage: 'Request' }] });
+    pauseScripts();
     await call('Page.navigate', { url: origin });
     await wait("initialTheme", scenario.theme);
     assert.equal(await evaluate("document.querySelector('#app .boot')?.textContent"), 'Opening Hestia…');
     await screenshot(scenario.name);
     results.push({ scenario: scenario.name, initialPaint: await theme() });
-    for (const requestId of paused) await call('Fetch.continueRequest', { requestId });
-    await call('Fetch.disable');
-    await wait("loginForm");
+    resumeScripts();
+    await assertGuest();
     if (scenario.name === 'blocked-storage-before-app') {
-      await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
+      session = accountSession;
+      await call('Page.navigate', { url: origin + '/user-settings' });
+      await wait('settingsPage');
       await select('dark');
       assert.equal((await theme()).theme, 'dark');
       assert.match(await evaluate("document.querySelector('#appearance-status').textContent"), /storage is unavailable/);
       await screenshot('blocked-storage-session-choice');
       await call('Page.reload');
-      await wait("loginForm");
+      await wait('settingsPage');
       assert.equal((await theme()).theme, 'light');
+      session = guestSession;
     }
     await call('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   }
   await media(true);
   await call("Page.navigate", { url: origin });
-  await wait("loginForm");
+  await assertGuest();
   await evaluate("document.querySelector('[name=handle]').value='fixture-user';document.querySelector('[name=password]').value='synthetic-fixture';document.querySelector('form[data-form=auth]').requestSubmit()");
   await wait("formErrorVisible");
   await screenshot("signin-dark-mobile-error");
   await contrast('signin-dark-mobile-error');
   assert.deepEqual(apiWrites, ["/api/login"], "Appearance settings caused a server write");
-  session = { account: { id: "fixture-account", handle: "fixture-user", name: "Member" }, circles: [], needsSetup: false };
+  session = accountSession;
   await call("Page.reload");
   await wait("findCircle");
-  await evaluate("document.querySelector('[data-action=\"user-settings\"]').click()");
-  assert.equal(await evaluate("document.querySelector('#modal').open"), true, "Signed-in account without circles cannot open User settings");
+  await openSettings();
+  assert.equal(await evaluate("location.pathname"), "/user-settings");
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-form=profile]'))"), true);
   await screenshot("account-user-settings");
   await call("Page.navigate", { url: origin + "/docs/index.html" });
   await media(true);
@@ -283,6 +299,7 @@ try {
   console.log("Appearance browser checks passed; evidence: tmp/appearance-browser/");
 } catch (error) { failure = error; }
 finally {
+  resumeScripts();
   socket?.close();
   const exited = once(chrome, "exit");
   chrome.kill("SIGTERM");

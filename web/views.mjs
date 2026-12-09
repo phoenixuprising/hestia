@@ -47,6 +47,10 @@ function navLink(href, title, glyph, active) {
   </a>`;
 }
 
+function settingsGear(active = false) {
+  return `<a class="icon-button" href="${pageHref({ page: "user-settings" })}" aria-label="User settings" title="User settings" ${active ? 'aria-current="page"' : ""}>${icon("settings", 17)}</a>`;
+}
+
 function sidebar(state) {
   const { circle, account, route, circles } = state;
   const currentActivity = route.page === "activity" ? recordOf(state, route.id) : null;
@@ -77,12 +81,10 @@ function sidebar(state) {
     </nav>
     <div class="sidebar-footer">
       ${navLink(workspaceHref(circle.id, "members"), "Circle settings", "users", route.page === "members")}
-      <button class="nav-link profile-edit" data-action="user-settings" type="button">${icon("users", 18)}<span>User settings</span></button>
-      ${demo ? "" : `<button class="nav-link profile-edit" data-action="edit-profile" type="button">${icon("users", 18)}<span>Edit profile</span></button>`}
-      ${navLink(workspaceHref(circle.id, "privacy"), "Privacy", "lock", route.page === "privacy")}
       <div class="profile">
         ${avatar(account.name)}
         <span class="profile-label"><strong>${esc(account.name)}</strong><small>${circle.role === "organizer" ? "Organizer" : "Member"}</small></span>
+        ${settingsGear(route.page === "user-settings")}
         ${demo ? "" : `<button class="icon-button" data-action="logout" aria-label="Sign out" title="Sign out">${icon("logout", 17)}</button>`}
       </div>
     </div>
@@ -90,7 +92,7 @@ function sidebar(state) {
 }
 
 const pageNames = {
-  overview: "Overview", board: "Aid board", calendar: "Calendar", directory: "Utility directory",
+  overview: "Overview", board: "Aid board", calendar: "Calendar", directory: "Utility directory", "user-settings": "User Settings",
   members: "Circle settings", privacy: "Privacy", activity: "Activity", distros: "Distros"
 };
 
@@ -103,7 +105,7 @@ function topbar(state) {
     <button class="icon-button menu-toggle" data-action="menu" aria-expanded="false" aria-controls="sidebar" aria-label="Open navigation">${icon("menu", 23)}</button>
     <div class="breadcrumbs"><a href="${workspaceHref(circle.id, "overview")}">${esc(circle.name)}</a><span aria-hidden="true">/</span>${entry && plugin ? `<a class="current-crumb" href="${appUrl(state, plugin.id)}">${esc(name)}</a>` : `<strong>${esc(name)}</strong>`}</div>
     <div class="top-actions">
-      ${demo ? '<a class="demo-tag" href="#/privacy">Demo workspace</a>' : ""}
+      ${demo ? '<span class="demo-tag">Demo workspace</span>' : ""}
       ${circle.canManage ? `<button class="btn btn-outline invite-button" data-action="invite" aria-label="Invite">${icon("userPlus", 17)}<span>Invite</span></button>` : ""}
       ${route.page === "distros" ? "" : `<button class="btn btn-primary" data-action="new" aria-label="New activity">${icon("plus", 19)}<span class="new-label">New activity</span></button>`}
     </div>
@@ -467,8 +469,37 @@ function privacy() {
 
 const pages = { overview, board, calendar, utility, activity: detail, directory, members, privacy, distros: renderDistros };
 
-export function renderWorkspace(state) {
-  const view = Object.hasOwn(pages, state.route.page) ? pages[state.route.page] : overview;
+export function renderSettingsContent(appearance, account) {
+  const palettes = appearance.palettes;
+  return `${pageHeading("User Settings", "Manage your appearance and profile.")}
+    <div class="settings-panels">
+      <section class="panel detail-panel"><h2>Appearance</h2>
+        <p class="quiet" id="appearance-scope">Saved only in this browser, including before sign-in. Documentation follows your device instead.</p>
+        <div class="form-stack">
+          <label class="field"><span>Mode</span><select data-setting="appearance" aria-describedby="appearance-scope appearance-status">
+            ${[["light", "Light"], ["dark", "Dark"], ["system", "System — follow your device"]].map(([value, label]) =>
+              `<option value="${value}"${value === appearance.preference ? " selected" : ""}>${label}</option>`).join("")}
+          </select></label>
+          <p class="quiet" id="appearance-status" role="status"></p>
+          <label class="field"><span>Palette</span><select data-setting="palette" aria-describedby="appearance-scope palette-status">
+            ${palettes.map(value => `<option value="${esc(value)}"${value === appearance.palette ? " selected" : ""}>${esc(value[0].toUpperCase() + value.slice(1))}</option>`).join("")}
+          </select></label>
+          <p class="quiet" id="palette-status" role="status"></p>
+        </div>
+      </section>
+      ${account ? `<section class="panel detail-panel"><h2>Edit profile</h2>
+        <form data-form="profile" class="form-stack">
+          <label class="field"><span>Display name</span><input name="name" value="${esc(account.name)}" maxlength="60" autocomplete="nickname" required></label>
+          <label class="field"><span>Username</span><input value="${esc(account.handle)}" readonly></label>
+          <p class="form-error" role="alert" hidden></p>
+          <div><button class="btn btn-primary" type="submit">Save profile</button></div>
+        </form>
+      </section>` : ""}
+    </div>`;
+}
+
+export function renderWorkspace(state, appearance) {
+  const view = state.route.page === "user-settings" ? () => renderSettingsContent(appearance, demo ? null : state.account) : Object.hasOwn(pages, state.route.page) ? pages[state.route.page] : overview;
   return `<div class="shell">${sidebar(state)}<div class="drawer-backdrop" data-action="menu"></div>
     <div class="workspace">${topbar(state)}<main id="main" class="content" tabindex="-1">${view(state)}</main></div>
   </div>`;
@@ -491,7 +522,6 @@ export function renderPublic({ page, listings, next, loading, error }, signedIn)
       <a class="btn btn-link" href="${pageHref({ page: "public" })}" ${page === "public" ? 'aria-current="page"' : ""}>Public board</a>
       <a class="btn btn-link" href="${pageHref({ page: "public-calendar" })}" ${calendar ? 'aria-current="page"' : ""}>Public calendar</a>
       <a class="btn btn-link" href="${pageHref({ page: "overview" })}">${signedIn ? "Workspace" : "Sign in"}</a>
-      <button class="btn btn-link" data-action="user-settings">User settings</button>
     </nav>
     <h1>${esc(title)}</h1>
     <div class="privacy-stack">${entries}</div>
@@ -502,15 +532,14 @@ export function renderPublic({ page, listings, next, loading, error }, signedIn)
   </main></div>`;
 }
 
-export function renderAccount(state) {
+export function renderAccount(state, appearance) {
+  if (state.account && state.route.page === "user-settings") return `<div class="account-shell">${brand()}<main class="account-card panel" id="main" tabindex="-1"><a class="text-link" href="${pageHref({ page: "overview" })}">Back to circles</a>${renderSettingsContent(appearance, state.account)}</main></div>`;
   if (state.account) return `<div class="account-shell">${brand()}<main class="account-card panel" id="main">
     <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
     <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
     <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
-    <a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a>
-    <button class="btn btn-outline" data-action="user-settings">User settings</button>
-    <button class="btn btn-outline" data-action="edit-profile">Edit profile</button>
-    <button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
+    <a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a></div>
+    <div class="button-row">${settingsGear()}<button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
 
   const mode = state.authMode || (state.needsSetup ? "setup" : state.inviteCode ? "register" : "login");
   const register = mode === "register";
@@ -531,7 +560,6 @@ export function renderAccount(state) {
       <button type="submit" class="btn btn-primary">${setup ? "Create circle" : register ? "Join circle" : "Sign in"}</button>
     </form>
     ${setup ? "" : `<button class="btn btn-link" data-action="auth-mode" data-id="${register ? "login" : "register"}">${register ? "Already have an account? Sign in" : "Join with an invite"}</button>`}
-    <button class="btn btn-link" data-action="user-settings">User settings</button>
     ${demo ? "" : `<a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a>`}
   </main></div>`;
 }
