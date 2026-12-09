@@ -9,7 +9,7 @@ const account = { name: "Rowan Fixture", handle: "rowan" };
 
 test("settings content combines browser preferences and an inline profile form", () => {
   const html = renderSettingsContent(appearance, account);
-  assert.match(html, /<h1>User Settings<\/h1>/);
+  assert.match(html, /<h1 id="user-settings-heading" tabindex="-1">User Settings<\/h1>/);
   assert.match(html, /data-setting="appearance"/);
   assert.match(html, /value="system" selected/);
   assert.match(html, /data-setting="palette"/);

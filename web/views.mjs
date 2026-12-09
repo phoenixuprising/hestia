@@ -471,7 +471,10 @@ const pages = { overview, board, calendar, utility, activity: detail, directory,
 
 export function renderSettingsContent(appearance, account) {
   const palettes = appearance.palettes;
-  return `${pageHeading("User Settings", "Manage your appearance and profile.")}
+  return `<div class="page-heading"><div>
+    <h1 id="user-settings-heading" tabindex="-1">User Settings</h1>
+    <p>Manage your appearance and profile.</p>
+  </div></div>
     <div class="settings-panels">
       <section class="panel detail-panel"><h2>Appearance</h2>
         <p class="quiet" id="appearance-scope">Saved only in this browser, including before sign-in. Documentation follows your device instead.</p>
