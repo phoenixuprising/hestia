@@ -1,5 +1,7 @@
 module Database
   WRITE_LOCK = 1_213_385_556
+  BASELINE = "001_encrypted".freeze
+  KEY_CHECK = "Hestia storage key".freeze
 
   class Connection
     attr_reader :changes, :adapter
@@ -55,6 +57,7 @@ module Database
   end
 
   def self.prepare!
+    StorageEncryption.prepare!
     config = ActiveRecord::Base.connection_db_config
     FileUtils.mkdir_p(File.dirname(config.database)) if config.adapter == "sqlite3"
     write do |db|
@@ -62,24 +65,32 @@ module Database
         "SELECT tablename AS name FROM pg_tables WHERE schemaname=current_schema()" :
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").pluck("name")
       versions = tables.include?("hestia_schema_migrations") ? db.execute("SELECT version FROM hestia_schema_migrations").pluck("version") : []
-      encrypted = %w[account_encryption_keys account_profiles member_profiles circle_settings circle_key_grants invite_key_packets]
-      if (tables & encrypted).any? || (tables.any? && !versions.include?("001_plaintext"))
-        raise ArgumentError, "Incompatible database: this version requires a fresh plaintext database. Existing data was not converted or deleted; preserve it and configure a separate database."
+      if tables.any? && !versions.include?(BASELINE)
+        raise ArgumentError, "Incompatible database: this version requires a fresh encrypted database. Configure a separate empty database."
       end
-      db.execute("CREATE TABLE IF NOT EXISTS hestia_schema_migrations (version TEXT PRIMARY KEY NOT NULL)")
+
       baseline = db.adapter == "PostgreSQL" ? "db/schema.postgresql.sql" : "db/schema.sql"
-      migrations = [["001_plaintext", Rails.root.join(baseline)]]
+      migrations = [[BASELINE, Rails.root.join(baseline)]]
       Rails.root.glob("db/migrate/*.sql").sort.each do |path|
         migrations << [path.basename(".sql").to_s, path]
       end
-      applied = db.execute("SELECT version FROM hestia_schema_migrations").pluck("version")
-      raise ArgumentError, "Database has migrations unknown to this Hestia version." unless (applied - migrations.map(&:first)).empty?
+      raise ArgumentError, "Database has migrations unknown to this Hestia version." unless (versions - migrations.map(&:first)).empty?
+      if tables.empty?
+        db.execute("CREATE TABLE hestia_schema_migrations (version TEXT PRIMARY KEY NOT NULL)")
+        db.execute("CREATE TABLE hestia_storage_key (id INTEGER PRIMARY KEY CHECK(id=1), verifier TEXT NOT NULL)")
+        db.execute("INSERT INTO hestia_storage_key (id,verifier) VALUES (1,?)", [StorageEncryption.encrypt(KEY_CHECK, "key check")])
+      else
+        verifier = db.get_first_value("SELECT verifier FROM hestia_storage_key WHERE id=1")
+        raise StorageEncryption::Invalid unless StorageEncryption.decrypt(verifier, "key check") == KEY_CHECK
+      end
       migrations.each do |version, file|
-        next if applied.include?(version)
+        next if versions.include?(version)
         db.execute_batch(file.read)
         db.execute("INSERT INTO hestia_schema_migrations (version) VALUES (?)", [version])
       end
     end
+  rescue StorageEncryption::Invalid
+    raise ArgumentError, "HESTIA_STORAGE_KEY_FILE does not unlock this database."
   end
 
   def self.with_connection

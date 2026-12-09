@@ -11,10 +11,32 @@ class CircleStore
     require!(input.is_a?(Hash) && (input.keys - %w[name timeZone]).empty?, 400, "Send circle details.")
     name, zone = circle(input)
     id = SecureRandom.uuid
-    @db.execute("INSERT INTO circles (id,name,time_zone,workspace) VALUES (?,?,?,?)",
-      [id, name, zone, JSON.generate(Workspace.empty)])
-    @db.execute("INSERT INTO members (circle_id,user_id,role) VALUES (?,?,'organizer')", [id, user_id])
+    insert(id, name, zone, Workspace.empty)
+    add_member(id, user_id, "organizer")
     id
+  end
+
+  def insert(id, name, zone, workspace)
+    @db.execute("INSERT INTO circles (id,name,time_zone,workspace) VALUES (?,?,?,?)",
+      [id, StorageEncryption.encrypt(name, "circles", id, "name"), StorageEncryption.encrypt(zone, "circles", id, "time_zone"),
+        StorageEncryption.encrypt(JSON.generate(workspace), "circles", id, "workspace")])
+  end
+
+  def add_member(circle_id, user_id, role)
+    raise ArgumentError, "Unknown membership role." unless %w[organizer member].include?(role)
+
+    @db.execute("INSERT INTO members (circle_id,user_id,role) VALUES (?,?,?)",
+      [circle_id, user_id, StorageEncryption.encrypt(role, "members", circle_id, user_id)])
+  end
+
+  def load_workspace(id)
+    raw = @db.get_first_value("SELECT workspace FROM circles WHERE id=?", [id])
+    JSON.parse(StorageEncryption.decrypt(raw, "circles", id, "workspace")) if raw
+  end
+
+  def save_workspace(id, workspace)
+    @db.execute("UPDATE circles SET workspace=? WHERE id=?",
+      [StorageEncryption.encrypt(JSON.generate(workspace), "circles", id, "workspace"), id])
   end
 
   def membership(id, user_id)
@@ -24,6 +46,8 @@ class CircleStore
       WHERE circles.id=?
     SQL
     require!(row, 404, "Circle not found.")
+    %w[name time_zone workspace].each { |field| row[field] = StorageEncryption.decrypt(row.fetch(field), "circles", id, field) }
+    row["role"] = StorageEncryption.decrypt(row.fetch("role"), "members", id, user_id)
     row
   end
 
@@ -32,13 +56,19 @@ class CircleStore
     members = @db.execute(<<~SQL, [id])
       SELECT users.id, users.name, members.role FROM members
       JOIN users ON members.user_id=users.id WHERE members.circle_id=?
-      ORDER BY members.role DESC, users.name
     SQL
+    members.each do |member|
+      member_id = member.fetch("id")
+      member["name"] = StorageEncryption.decrypt(member.fetch("name"), "users", member_id, "name")
+      member["role"] = StorageEncryption.decrypt(member.fetch("role"), "members", id, member_id)
+    end
+    members.sort_by! { |member| [member.fetch("role") == "organizer" ? 0 : 1, member.fetch("name")] }
     can_manage = role == "organizer"
     invites = can_manage ? @db.execute(<<~SQL, [id, Security.now]) : []
       SELECT id, role, expires_at AS "expiresAt" FROM invites
       WHERE circle_id=? AND expires_at>? ORDER BY expires_at DESC
     SQL
+    invites.each { |invite| invite["role"] = StorageEncryption.decrypt(invite.fetch("role"), "invites", id, invite.fetch("id")) }
     timezone = TZInfo::Timezone.get(zone)
     local_time = timezone.utc_to_local(now)
     today = local_time.to_date
@@ -66,7 +96,7 @@ class CircleStore
     else
       change_workspace(row, user_id, data, input)
     end
-    @db.execute("UPDATE circles SET workspace=? WHERE id=?", [JSON.generate(data), row["id"]])
+    save_workspace(row.fetch("id"), data)
     result.merge(circle: view(row, user_id, data))
   end
 
@@ -101,7 +131,9 @@ class CircleStore
   def settings(row, input)
     require!((input.keys - %w[name timeZone]).empty?, 400, "Send circle details.")
     name, zone = circle(input)
-    @db.execute("UPDATE circles SET name=?,time_zone=? WHERE id=?", [name, zone, row["id"]])
+    id = row.fetch("id")
+    @db.execute("UPDATE circles SET name=?,time_zone=? WHERE id=?",
+      [StorageEncryption.encrypt(name, "circles", id, "name"), StorageEncryption.encrypt(zone, "circles", id, "time_zone"), id])
     row.merge("name" => name, "time_zone" => zone)
   end
 
@@ -115,8 +147,9 @@ class CircleStore
       409, "Revoke an outstanding invitation to create another one.")
     code = Security.token
     expires_at = now + 3 * DAY_MS
+    invite_id = SecureRandom.uuid
     @db.execute("INSERT INTO invites (id,token,circle_id,role,expires_at) VALUES (?,?,?,?,?)",
-      [SecureRandom.uuid, Security.digest(code), id, role, expires_at])
+      [invite_id, Security.digest(code), id, StorageEncryption.encrypt(role, "invites", id, invite_id), expires_at])
     { code: code, expiresAt: expires_at }
   end
 
@@ -126,6 +159,7 @@ class CircleStore
     invite = @db.get_first_row("SELECT * FROM invites WHERE token=? AND expires_at>?",
       [Security.digest(token), Security.now])
     require!(invite, 400, "This invitation has expired or was already used.")
+    invite["role"] = StorageEncryption.decrypt(invite.fetch("role"), "invites", invite.fetch("circle_id"), invite.fetch("id"))
     invite
   end
 
@@ -133,7 +167,7 @@ class CircleStore
     id = invite.fetch("circle_id")
     require!(!@db.get_first_value("SELECT 1 FROM members WHERE circle_id=? AND user_id=?", [id, user_id]),
       409, "You already belong to this circle.")
-    @db.execute("INSERT INTO members (circle_id,user_id,role) VALUES (?,?,?)", [id, user_id, invite["role"]])
+    add_member(id, user_id, invite.fetch("role"))
     @db.execute("DELETE FROM invites WHERE id=?", [invite["id"]])
     id
   end
@@ -150,8 +184,7 @@ class CircleStore
     @db.execute("DELETE FROM invites WHERE circle_id=?", [id])
     data = JSON.parse(row.fetch("workspace"))
     data.fetch("commitments").reject! { |item| item["member"] == key }
-    workspace = JSON.generate(data)
-    @db.execute("UPDATE circles SET workspace=? WHERE id=?", [workspace, id])
-    row.merge("workspace" => workspace)
+    save_workspace(id, data)
+    row.merge("workspace" => JSON.generate(data))
   end
 end

@@ -20,7 +20,7 @@ Open **Documentation** or **AI usage** at the bottom of the app, including befor
 
 ## Run with Docker Compose
 
-**Fresh database required:** this version removes browser-side content encryption and key management. It refuses older encrypted or unversioned databases without converting or deleting their data. Preserve existing databases, backups, and browser keys; configure a separate empty database/volume for this version. Never delete a live database or volume just to make startup succeed.
+**Fresh database and storage key required.** Start with a separate empty database or volume. Startup rejects older schemas before making schema changes. Provision a key file once and keep it outside the project and database volume. [Storage key and restart setup](docs/database.md#storage-key-and-fresh-database)
 
 Build and start the app from the project directory.
 
@@ -57,7 +57,7 @@ The server binds to `127.0.0.1` (port 6006 by default). Build static previews wi
 
 ## Run from source
 
-Install Ruby 3.4.9, Bundler, and Node.js 24 or newer. Build the frontend and start Rails with Puma.
+Install Ruby 3.4.9, Bundler, and Node.js 24 or newer. Set `HESTIA_STORAGE_KEY_FILE` to your [storage key file](docs/database.md#storage-key-and-fresh-database), then build the frontend and start Rails with Puma.
 
 ```sh
 bundle install
@@ -106,6 +106,7 @@ The script-free documentation pages follow the OS preference, not the app's save
 | `BIND_HOST` | `127.0.0.1` | Puma listener address when running from source |
 | `DB_ADAPTER` | `sqlite3` | Database backend: `sqlite3` or `postgresql` |
 | `DB_PATH` | `/data/common-ground.sqlite` with Compose, `data/common-ground.sqlite` from source | SQLite file path; ignored by PostgreSQL |
+| `HESTIA_STORAGE_KEY_FILE` | Required | Path to a private file containing a 32-byte storage key encoded as 64 hex characters. Compose mounts the file into Rails. |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` | `localhost`, `5432`, `hestia`, `hestia` | PostgreSQL connection settings |
 | `PGPASSWORD_FILE` | Unset | Read PostgreSQL password from a mounted private file; `PGPASSWORD` is an alternative, not an additional source |
 | `PGSSLMODE`, `PGSSLROOTCERT` | `verify-full`, unset | PostgreSQL TLS verification and optional trusted CA file |
@@ -138,7 +139,7 @@ The command creates one sample circle per username. Rerunning it preserves the c
 - Accounts use a username, password, and display name. The app requires no email, phone number, or third-party identity.
 - The server checks circle membership for every circle read or write. Organizers manage membership and enabled utilities. Members can edit or delete their own activities and messages.
 - Passwords are salted and hashed with scrypt. Sessions and invites use random tokens whose hashes are stored in the configured database. Cookies are HTTP-only, same-site, and secure at an HTTPS origin. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
-- Messages, activity details, display names, and circle settings are stored without end-to-end encryption. The server operator and anyone with a database backup can read them. Use HTTPS for data in transit and protect/encrypt backups separately.
+- Hestia encrypts private records and transfer files using an operator-held key. Rails decrypts content for authorized use. Database IDs, relationships, expiry timestamps, and public calendar dates remain visible in raw database copies, so use encrypted database storage and encrypt native backups as well. [Storage details](docs/security-decisions.md#server-side-encryption-at-rest)
 - Signing in on another browser gives normal access without generating, exporting, transferring, or importing encryption keys. Passkey authentication and PRF-based encryption are deferred; no account recovery/reset feature is added.
 - Removing a member revokes future app access, cancels outstanding invitations, and releases the member’s commitments. Their messages and activities stay in the circle. Organizers can remove other activities, but item-sharing listings remain lender-managed. Fundraising displays aggregate pledges to the circle and each member’s own amount.
 - The app makes no analytics or tracking requests. Recipe URLs are optional outbound links and load only when clicked. Fundraising tracks pledges, and members arrange payment separately.
