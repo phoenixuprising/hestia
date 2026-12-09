@@ -49,7 +49,7 @@ test("unresponsive graceful shutdown is killed and fails instead of silently pas
   assert.throws(() => process.kill(server.pid, 0), { code: "ESRCH" });
 });
 
-test("test HTTP requests close connections and time out stalled response bodies", async t => {
+test("test HTTP requests close connections and time out stalled response bodies", { timeout: 5000 }, async t => {
   const sockets = new Set();
   const server = createServer((request, response) => {
     assert.equal(request.headers.connection, "close");
@@ -62,6 +62,7 @@ test("test HTTP requests close connections and time out stalled response bodies"
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => server.close(resolve));
   });
-  const response = await testFetch("http://127.0.0.1:" + server.address().port, {}, 50);
+  const response = await testFetch("http://127.0.0.1:" + server.address().port, {}, 1000);
+  assert.equal(response.status, 200);
   await assert.rejects(response.text(), /abort|timeout/i);
 });
