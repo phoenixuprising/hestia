@@ -15,10 +15,7 @@ module PluginCatalog
     installed = Dir.glob(File.join(directory, "*.json")).sort.filter_map do |path|
       next unless File.file?(path) && !path.end_with?(".example.json")
 
-      plugin = JSON.parse(File.read(path))
-      next if plugin.is_a?(Hash) && plugin["workflow"] == "chat"
-
-      plugin
+      JSON.parse(File.read(path))
     end
     @plugins = (builtin + installed).each_with_index.map do |plugin, index|
       validate!(plugin)
@@ -46,7 +43,7 @@ module PluginCatalog
       raise ArgumentError, "This workflow requires an action label."
     end
     fields = plugin["fields"]
-    unless fields.is_a?(Array) && fields.size <= 12 && (!%w[chat distro].include?(workflow) || fields.empty?)
+    unless fields.is_a?(Array) && fields.size <= 12 && (workflow != "distro" || fields.empty?)
       raise ArgumentError, "Invalid custom fields."
     end
     fields.each { |field| validate_field!(field) }

@@ -22,7 +22,7 @@ Appearance is a browser/device-local preference, separate from account profiles 
 
 Accounts use ordinary username/password login. A fresh browser can read the member workspace after signing in without a key file or a second unlock step. Passkeys and PRF-based encryption are deferred. Rails validates plugin fields, profiles, and circle settings, and checks authorization for every request. Activity-write endpoints have a bounded 256 KiB JSON allowance to accommodate twelve 3,000-character fields plus a 4,000-character description even with JSON escaping; other writes retain the 32 KiB limit. Rails encrypts private content for database storage and decrypts it for authorized requests using the operator’s storage key. HTTPS protects transport. [Security decisions](security-decisions.md)
 
-Invitation links contain one single-use server token in `#invite=<code>`, with only its hash stored in the database. Registration requires a valid invitation except for first-run setup. Removing a member revokes app access, cancels outstanding invitations, and releases commitments in the same transaction. Legacy stored Messages content remains in existing workspaces but is not served by the application.
+Invitation links contain one single-use server token in `#invite=<code>`, with only its hash stored in the database. Registration requires a valid invitation except for first-run setup. Removing a member revokes app access, cancels outstanding invitations, and releases commitments in the same transaction.
 
 The `001_encrypted` storage baseline starts on a fresh database. Startup verifies the storage key and refuses older schemas. Keep the key outside database storage and logical exports. [Database operations](database.md)
 

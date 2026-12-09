@@ -7,7 +7,7 @@
         "plugin": "meal-trains",
         "title": "Dinner train for the Rivera household",
         "author": "mara",
-        "description": "Six evenings of dinners for a household of three. A hearty vegetarian meal would be lovely. Label any major allergens and coordinate the drop-off with Mara in Messages.",
+        "description": "Six evenings of dinners for a household of three. A hearty vegetarian meal would be lovely. Label any major allergens and coordinate the drop-off with Mara.",
         "data": {
           "date": 1,
           "endDate": 6,
@@ -52,7 +52,7 @@
         "plugin": "fundraising",
         "title": "Winter coats for 20 neighbors",
         "author": "nia",
-        "description": "Help cover the remaining cost of gently used winter coats for the next distribution. Coordinate payment with Nia in Messages.",
+        "description": "Help cover the remaining cost of gently used winter coats for the next distribution. Coordinate payment with Nia.",
         "data": {
           "date": 9,
           "goal": 35000

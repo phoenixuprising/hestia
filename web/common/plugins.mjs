@@ -24,7 +24,7 @@ export function validatePlugin(plugin) {
       (typeof plugin.action !== "string" || !plugin.action.trim() || plugin.action.length > 40)) {
     throw new Error("This workflow requires an action label.");
   }
-  if (!Array.isArray(plugin.fields) || plugin.fields.length > 12 || (["chat", "distro"].includes(plugin.workflow) && plugin.fields.length)) {
+  if (!Array.isArray(plugin.fields) || plugin.fields.length > 12 || (plugin.workflow === "distro" && plugin.fields.length)) {
     throw new Error("Invalid custom fields.");
   }
   const ids = new Set();

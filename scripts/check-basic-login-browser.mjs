@@ -128,10 +128,6 @@ try {
   assert.equal(await owner.evaluate(() => window.privateContentExecuted === undefined && !document.querySelector('#app script')),
     true, "Escaped description did not execute as script");
   await owner.screenshot("owner-activity");
-  await owner.navigate(workspacePath + "/utilities/messages");
-  await owner.wait(() => document.querySelector('.empty strong')?.textContent === 'This utility is unavailable.');
-  assert.equal(await owner.evaluate(() => !document.querySelector('[data-form=message]') && !document.querySelector('#chat-log')),
-    true, "No chat UI is present");
   await owner.navigate(workspacePath + "/utilities/events");
   await owner.wait(() => !!document.querySelector('.sidebar'));
   await owner.click('[data-action="edit-profile"]');
@@ -158,7 +154,6 @@ try {
   await member.wait(() => !!document.querySelector('.sidebar'));
   await member.navigate(activityRoute);
   await member.wait(() => document.querySelector('h1')?.textContent === 'Browser activity fixture');
-  assert.equal(await member.evaluate(() => !document.querySelector('[data-form=message]') && !document.querySelector('#chat-log')), true);
   const fresh = await browser();
   await fresh.navigate(activityRoute);
   await fresh.wait(() => !!document.querySelector('form[data-mode=login]'));
@@ -173,8 +168,6 @@ try {
   await fresh.wait(() => !document.querySelector('#modal').open && document.querySelector('h1')?.textContent === 'Edited from fresh browser');
   await fresh.navigate(activityRoute);
   await fresh.wait(() => document.querySelector('h1')?.textContent === 'Edited from fresh browser');
-  assert.equal(await fresh.evaluate(() => !document.querySelector('[data-form=message]') && !document.querySelector('#chat-log')), true);
-  assert.doesNotMatch(await fresh.evaluate(() => document.querySelector('#app').textContent), /Unlock encryption|Unlock chat|Encryption key|Back up encryption key/);
   await fresh.screenshot("fresh-browser-private-activity");
   await fresh.navigate(workspacePath + "/members");
   await fresh.wait(() => !!document.querySelector('[data-action=remove-member]'));
@@ -186,7 +179,7 @@ try {
   assert.equal(await owner.evaluate(() => localStorage.getItem('hestia-encryption-key-v1:synthetic-account')), "preserve-old-storage");
   assert.equal(requests.some(route => /account-encryption-key|invite-keys|activity-key/.test(route)), false);
   assert.deepEqual(errors, [], "Browser exceptions, CSP errors, or unexpected network errors");
-  await writeFile(path.join(output, "results.json"), JSON.stringify({ checks: ["setup", "private activity create/edit and rendering", "activity text escaping", "no chat UI", "profile", "single-token invitation", "public startup without private data", "member registration and private activity access", "fresh-profile wrong/correct login and private activity reopening", "member removal", "legacy browser key preserved", "no WebCrypto or crypto API calls"], errors }, null, 2));
+  await writeFile(path.join(output, "results.json"), JSON.stringify({ checks: ["setup", "private activity create/edit and rendering", "activity text escaping", "profile", "single-token invitation", "public startup without private data", "member registration and private activity access", "fresh-profile wrong/correct login and private activity reopening", "member removal", "legacy browser key preserved", "no WebCrypto or crypto API calls"], errors }, null, 2));
   console.log("Basic-login real-browser checks passed; evidence: tmp/basic-login-browser/");
 } catch (error) { failure = error; }
 finally {

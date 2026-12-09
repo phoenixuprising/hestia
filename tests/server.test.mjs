@@ -24,10 +24,6 @@ test("circle access, commitments, installed plugins, and persisted private activ
     workflow: "list", tone: "mint", icon: "notebook",
     fields: Array.from({ length: 12 }, (_, index) => ({ id: "notes" + index, label: "Notes " + index, type: "textarea" })) };
   await writeFile(path.join(dir, "large-form.json"), JSON.stringify(largePlugin));
-  await writeFile(path.join(dir, "legacy-chat.json"), JSON.stringify({
-    id: "legacy-chat", name: "Legacy chat", singular: "Message", about: "Legacy chat plugin fixture",
-    workflow: "chat", tone: "mint", icon: "notebook", fields: []
-  }));
   const reservation = createServer().listen(0, "127.0.0.1");
   await once(reservation, "listening");
   const { port } = reservation.address();
@@ -97,9 +93,6 @@ test("circle access, commitments, installed plugins, and persisted private activ
   assert.equal(fixture.members.length, 6);
   assert.equal(fixture.plugins.find(plugin => plugin.id === "item-sharing").enabled, true);
   assert.equal(fixture.records.length, 8);
-  assert.equal(Object.hasOwn(fixture, "messages"), false);
-  assert.equal(fixture.plugins.some(plugin => plugin.id === "messages"), false);
-  assert.equal(fixture.plugins.some(plugin => plugin.id === "legacy-chat"), false);
   const sampleItems = fixture.records.filter(record => record.plugin === "item-sharing");
   assert.equal(sampleItems.length, 2);
   const drill = sampleItems.find(record => record.title === "Cordless drill and driver");
@@ -191,7 +184,7 @@ test("circle access, commitments, installed plugins, and persisted private activ
   const otherInput = { name: "Another circle", timeZone };
   const other = await api("circles", { cookie: member, body: otherInput });
   await api("circles/" + other.selectedCircle, { cookie: owner, status: 404 });
-  await api("circles/" + other.selectedCircle + "/change", { cookie: owner, body: { operation: "message.send" }, status: 404 });
+  await api("circles/" + other.selectedCircle + "/change", { cookie: owner, body: { operation: "record.save", plugin: "events", title: "Unauthorized cross-circle save", data: { date: "2026-12-10", capacity: "2" } }, status: 404 });
 
   const change = (body, cookie = owner, status = 200) => api(base + "/change", { body, cookie, status });
   async function activityPayload(plugin, title, data, extra = {}) {
@@ -314,13 +307,8 @@ test("circle access, commitments, installed plugins, and persisted private activ
   const clear = "Private activity description marker 7341.";
   const privateActivity = await save("events", "Private persistence fixture", { date: futureDate(14), capacity: "2" }, { description: clear });
   const encodedCircle = await api(base, { cookie: member });
-  assert.equal(Object.hasOwn(encodedCircle, "messages"), false);
-  assert.equal(encodedCircle.plugins.some(plugin => plugin.id === "messages"), false);
   const storedPrivateActivity = encodedCircle.records.find(item => item.id === privateActivity.id);
   assert.equal(storedPrivateActivity.description, clear);
-  await api(base + "/send-message", { cookie: member, body: { plugin: "messages", body: clear }, status: 404 });
-  await change({ operation: "message.send", id: crypto.randomUUID(), plugin: "messages", body: clear }, member, 400);
-  await change({ operation: "message.remove", id: crypto.randomUUID() }, member, 400);
   await change({ operation: "record.remove", id: train.id }, member, 403);
   await stop();
   await database.snapshot(path.join(dir, "persisted.snapshot"));
@@ -335,16 +323,13 @@ test("circle access, commitments, installed plugins, and persisted private activ
   for (const secret of [password, owner.split("=")[1], invite.code]) assert.ok(!bytes.includes(secret));
   await start();
   const ownerCircle = await api(base, { cookie: owner });
-  assert.equal(Object.hasOwn(ownerCircle, "messages"), false);
   assert.equal(ownerCircle.records.find(item => item.id === privateActivity.id).description, clear);
   const preRemoval = await api(base + "/invite", { cookie: owner, body: { role: "member" } });
   await api(base + "/revoke-invite/" + preRemoval.circle.invites[0].id, { cookie: owner, body: { rotation: {} }, status: 400 });
   await api(base + "/remove-member/" + joined.account.id, { cookie: owner, body: {} });
   await api("register", { body: { code: preRemoval.code, handle: "revokedinvite", name: "Fixture", password }, status: 400 });
   await save("events", "After membership removal", { date: "2026-12-10", capacity: "2" });
-  await api(base + "/send-message", { cookie: owner, body: { plugin: "messages", body: "After membership removal" }, status: 404 });
   await api(base, { cookie: member, status: 404 });
-  await api(base + "/send-message", { cookie: member, body: { plugin: "messages", body: "Not allowed" }, status: 404 });
   assert.equal((await api(base, { cookie: owner })).records.find(record => record.id === shift.id).progress.count, 0);
   const login = await api("login", { body: { handle: "rowan", password } });
   await api("logout", { cookie: login.cookie, body: {} });
