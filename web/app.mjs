@@ -101,7 +101,8 @@ function navigate(route) {
 function renderPrivateRoute() {
   const { page, entryId } = state.route;
   const result = page === "distros" && entryId && state.circle ? loadDistroPage(state, request, render) : render();
-  if (["distros", "user-settings"].includes(page)) document.querySelector("#main")?.focus();
+  if (page === "user-settings") document.querySelector("#user-settings-heading")?.focus();
+  else if (page === "distros") document.querySelector("#main")?.focus();
   return result;
 }
 

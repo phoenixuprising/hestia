@@ -226,6 +226,7 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .heading-copy { display: flex; align-items: center; gap: 13px; min-width: 0; }
 .heading-copy .utility-icon { width: 56px; height: 56px; border-radius: 15px; }
 .page-heading p { margin-top: 8px; color: var(--muted); }
+#user-settings-heading { width: fit-content; }
 .filters, .filter-fields, .segmented { display: flex; align-items: center; gap: 9px; }
 .filters { justify-content: space-between; flex-wrap: wrap; gap: 13px; margin-bottom: 17px; }
 .segmented { padding: 4px; gap: 2px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-soft); }

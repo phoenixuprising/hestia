@@ -177,6 +177,7 @@ try {
   const openSettings = async () => {
     await evaluate(`document.querySelector('a[aria-label="User settings"]').click()`);
     await wait("settingsPage");
+    assert.equal(await evaluate("document.activeElement.id"), "user-settings-heading", "Opening settings did not focus its heading");
   };
   const assertGuest = async () => {
     await wait("loginForm");
