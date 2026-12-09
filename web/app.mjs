@@ -2,7 +2,7 @@ import { request } from "./request.mjs";
 import { pageHref } from "./routes.mjs";
 import { todayIn } from "./common/display.mjs";
 import { demo } from "./config.mjs";
-import { brand, cardGrid, chatLog, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs";
+import { brand, cardGrid, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs"
 import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, profileForm, publicationForm, userSettings } from "./dialogs.mjs";
 import { createDistroHandlers, filterDistroAllergens, updateDistroInputs } from "./distro-actions.mjs";
 import { loadDistroPage, renderDistros } from "./distro-views.mjs";
@@ -108,7 +108,6 @@ function renderPrivateRoute() {
 function render() {
   app.innerHTML = state.distroPublic ? `<div class="distro-public-shell">${brand()}<main id="main" tabindex="-1">${renderDistros(state)}</main></div>` : state.publicPage ? renderPublic(state.publicPage, Boolean(state.account)) :
     state.circle ? renderWorkspace(state) : renderAccount(state);
-  scrollChat();
 }
 
 async function loadPublicDistro() {
@@ -141,11 +140,6 @@ async function loadPublicPage() {
     page.loading = false;
     if (state.publicPage === page) render();
   }
-}
-
-function scrollChat() {
-  const log = document.querySelector("#chat-log");
-  if (log) log.scrollTop = log.scrollHeight;
 }
 
 function results() {
@@ -301,7 +295,7 @@ const actions = {
   "edit-profile": () => { if (!demo && state.account) showModal(profileForm(state.account)); },
   new() {
     const plugin = state.route.page === "utility" ? pluginOf(state, state.route.id) : null;
-    if (plugin?.enabled && plugin.workflow !== "chat") showModal(activityForm(state, plugin));
+    if (plugin?.enabled) showModal(activityForm(state, plugin));
     else showModal(chooseUtility(state));
   },
   "new-entry"(button) {
@@ -406,9 +400,6 @@ const actions = {
       "It will be removed from Hestia’s public pages. The activity stays in your circle.", "Unpublish listing"));
   },
   "more-public": loadPublicPage,
-  "remove-message"(button) {
-    showModal(confirmRemoval("message", button.dataset.id, "Remove this message?", "The message will be deleted from the conversation.", "Remove message"));
-  },
   "remove-member"(button) {
     const member = state.circle.members.find(item => item.id === button.dataset.id);
     if (member) showModal(confirmRemoval("member", member.id, "Remove " + member.name + "?", "This member will lose access and their signups and pledges will be released.", "Remove member"));
@@ -490,11 +481,6 @@ const forms = {
     navigate({ page: "activity", circleId: state.circle.id, id: result.id });
     note(id ? "Activity updated." : "Activity posted.");
   },
-  async message(form, values) {
-    await change("message.send", { plugin: form.dataset.id, body: values.body });
-    render();
-    document.querySelector("#message-body")?.focus();
-  },
   async publication(form, values) {
     await circleSetting("publish/" + encodeURIComponent(form.dataset.id), values);
     closeModal();
@@ -534,7 +520,7 @@ const forms = {
   },
   async remove(form) {
     const { kind, id } = form.dataset;
-    if (kind === "record" || kind === "message") await change(kind + ".remove", { id });
+    if (kind === "record") await change(kind + ".remove", { id });
     else {
       const action = { member: "remove-member", invite: "revoke-invite", publication: "unpublish" }[kind];
       await circleSetting(action + "/" + encodeURIComponent(id), {});
@@ -634,23 +620,13 @@ async function refreshCircle() {
   if (route.circleId && route.circleId !== before.id) return;
   const refreshAvailability = demo ? before.availabilityDate !== todayIn(before.timeZone) :
     performance.now() >= availabilityRefreshAt;
-  const refreshMessages = !demo && state.route.page === "utility" && pluginOf(state, state.route.id)?.workflow === "chat";
-  if (!refreshAvailability && !refreshMessages) return;
+  if (!refreshAvailability) return;
   refreshingCircle = true;
   try {
     const updated = await request(pathFor());
     if (state.route !== route || state.circle !== before || working || modal.open) return;
     updateCircle(updated);
     if (updated.availabilityDate !== before.availabilityDate) return render();
-    const log = document.querySelector("#chat-log");
-    if (!log) return;
-    const plugin = pluginOf(state, state.route.id);
-    if (!plugin?.enabled) return render();
-    if (JSON.stringify(updated.messages) !== JSON.stringify(before.messages)) {
-      const nearBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 60;
-      log.innerHTML = chatLog(state, plugin);
-      if (nearBottom) scrollChat();
-    }
   } catch (error) {
     if (error.status === 401 || error.status === 404) {
       const session = await request("/api/session").catch(() => null);

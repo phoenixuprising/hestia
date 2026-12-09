@@ -81,7 +81,7 @@ export function circleInfo(input) {
 export function newWorkspace(plugins) {
   return {
     enabled: plugins.filter(plugin => plugin.defaultEnabled).map(plugin => plugin.id),
-    records: [], commitments: [], messages: [], loans: {}
+    records: [], commitments: [], loans: {}
   };
 }
 
@@ -180,9 +180,6 @@ export function workspaceView(workspace, plugins, member, members, today = today
         canEdit, canRemove: canEdit && (!lending || !progress.loan), canPublish: organizer && !lending
       };
     }),
-    messages: workspace.messages.filter(message => enabled.has(message.plugin)).map(message => ({
-      ...message, canRemove: organizer || message.author === member.id
-    })),
     members
   };
 }
@@ -198,7 +195,6 @@ export function activityFields(fields, input) {
 
 function saveRecord(workspace, plugins, member, input, clock) {
   const plugin = activePlugin(workspace, plugins, input.plugin);
-  assert(plugin.workflow !== "chat", 400, "Use the conversation to send a message.");
   const existing = input.id ? findRecord(workspace, plugins, input.id)[0] : null;
   if (existing) {
     assert(existing.plugin === plugin.id, 400, "An activity belongs to its original utility.");
@@ -300,25 +296,6 @@ function setCommitment(workspace, plugins, member, input, clock, _members, timeZ
   }
 }
 
-function sendMessage(workspace, plugins, member, input, clock) {
-  const plugin = activePlugin(workspace, plugins, input.plugin);
-  assert(plugin.workflow === "chat", 400, "Choose a conversation.");
-  assert(workspace.messages.length < 4000, 409, "The circle has reached its message limit. Remove older messages to make space.");
-  const body = textValue(input.body, 2000, "Message", true);
-  const message = { id: clock.id(), plugin: plugin.id, author: member.id, body, createdAt: clock.now() };
-  workspace.messages.push(message);
-  return { id: message.id };
-}
-
-function removeMessage(workspace, plugins, member, input) {
-  const index = workspace.messages.findIndex(item => item.id === input.id);
-  const message = workspace.messages[index];
-  assert(message, 404, "Message not found.");
-  activePlugin(workspace, plugins, message.plugin);
-  assert(message.author === member.id || member.role === "organizer", 403, "Only the author or an organizer can remove a message.");
-  workspace.messages.splice(index, 1);
-}
-
 function setPlugin(workspace, plugins, member, input) {
   assert(member.role === "organizer", 403, "Only organizers can change installed utilities.");
   assert(plugins.some(plugin => plugin.id === input.plugin) && typeof input.enabled === "boolean", 400, "Choose an installed utility.");
@@ -330,8 +307,7 @@ function setPlugin(workspace, plugins, member, input) {
 
 const changes = new Map(Object.entries({
   "record.save": saveRecord, "record.remove": removeRecord, "commitment.set": setCommitment,
-  "loan.checkout": changeLoan, "loan.return": changeLoan,
-  "message.send": sendMessage, "message.remove": removeMessage, "plugin.set": setPlugin
+  "loan.checkout": changeLoan, "loan.return": changeLoan, "plugin.set": setPlugin
 }));
 
 export function changeWorkspace(workspace, plugins, member, input, clock, members = [], timeZone = "UTC") {

@@ -3,7 +3,7 @@ class Workspace
 
   def self.empty
     { "enabled" => PluginCatalog.all.select { |plugin| plugin["defaultEnabled"] }.pluck("id"),
-      "records" => [], "commitments" => [], "messages" => [], "loans" => {} }
+      "records" => [], "commitments" => [], "loans" => {} }
   end
 
   def initialize(data, member_id, role, today:, lender_active: nil)
@@ -30,9 +30,6 @@ class Workspace
             "canPublish" => @organizer && PublicationStore.publishable?(plugin))
         end
       end,
-      messages: messages.filter_map do |item|
-        item.merge("canRemove" => can_coordinate?(item)) if enabled.include?(item["plugin"]) && PluginCatalog.find(item["plugin"])
-      end
     }
   end
 
@@ -42,8 +39,6 @@ class Workspace
     when "record.remove" then remove_record(input)
     when "commitment.set" then set_commitment(input)
     when "loan.checkout", "loan.return" then change_loan(input)
-    when "message.send" then send_message(input)
-    when "message.remove" then remove_message(input)
     when "plugin.set" then set_plugin(input)
     else raise DomainError.new(400, "Unknown workspace action.")
     end || {}
@@ -53,7 +48,6 @@ class Workspace
 
   def records = @data.fetch("records")
   def commitments = @data.fetch("commitments")
-  def messages = @data.fetch("messages")
   def timestamp = Time.now.utc.iso8601(3)
   def can_coordinate?(item) = @organizer || item["author"] == @member_id
   def item_sharing = ItemSharing.new(@data, @member_id, lender_active: @lender_active)
@@ -132,7 +126,6 @@ class Workspace
   def save_record(input)
     require!((input.keys - %w[operation id plugin title description related data]).empty?, 400, "Unexpected activity fields.")
     plugin = active_plugin(input["plugin"])
-    require!(plugin["workflow"] != "chat", 400, "Use the conversation to send a message.")
     require!(plugin["workflow"] != "distro", 400, "Use the distro form.")
     existing = find_record(input["id"]).first if input.key?("id")
     if existing
@@ -263,27 +256,6 @@ class Workspace
       commitments.push("record" => record["id"], "slot" => slot, "member" => @member_id,
         "amount" => amount, "createdAt" => timestamp)
     end
-    nil
-  end
-
-  def send_message(input)
-    plugin = active_plugin(input["plugin"])
-    require!(plugin["workflow"] == "chat", 400, "Choose a conversation.")
-    require!(messages.size < 4_000, 409, "The circle has reached its message limit. Remove older messages to make space.")
-    require!(input.keys.sort == %w[body operation plugin], 400, "Send a message body.")
-    id = SecureRandom.uuid
-    body = text(input["body"], 2_000, "Message", required: true)
-    messages.push("id" => id, "plugin" => plugin["id"], "author" => @member_id,
-      "body" => body, "createdAt" => timestamp)
-    { id: id }
-  end
-
-  def remove_message(input)
-    message = messages.find { |item| item["id"] == input["id"] }
-    require!(message, 404, "Message not found.")
-    active_plugin(message["plugin"])
-    require!(can_coordinate?(message), 403, "Only the author or an organizer can remove a message.")
-    messages.delete(message)
     nil
   end
 

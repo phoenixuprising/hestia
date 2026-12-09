@@ -2,7 +2,7 @@
 
 ## Language
 
-- **Circle**. A group whose members share activities, messages, and utilities.
+- **Circle**. A group whose members share activities and utilities.
 - **Commitment**. A member’s signup for an activity or meal-train slot, or a pledge to a fundraiser.
 - **Distro**. A community meal program within a circle.
 - **Schedule slot**. A one-off or recurring appointment in a distro schedule.

@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { testDatabase } from "./support/database.mjs";
 
 const exec = promisify(execFile);
-test("plaintext activities and chat validate fields and reject obsolete crypto payloads", { timeout: 15000 }, async t => {
+test("plaintext activities validate fields and reject obsolete crypto payloads", { timeout: 15000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "hestia-plaintext-contract-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const database = await testDatabase(t, dir);

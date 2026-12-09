@@ -7,7 +7,7 @@
         "plugin": "meal-trains",
         "title": "Dinner train for the Rivera household",
         "author": "mara",
-        "description": "Six evenings of dinners for a household of three. A hearty vegetarian meal would be lovely. Label any major allergens and coordinate the drop-off with Mara in Messages.",
+        "description": "Six evenings of dinners for a household of three. A hearty vegetarian meal would be lovely. Label any major allergens and coordinate the drop-off with Mara.",
         "data": {
           "date": 1,
           "endDate": 6,
@@ -52,7 +52,7 @@
         "plugin": "fundraising",
         "title": "Winter coats for 20 neighbors",
         "author": "nia",
-        "description": "Help cover the remaining cost of gently used winter coats for the next distribution. Coordinate payment with Nia in Messages.",
+        "description": "Help cover the remaining cost of gently used winter coats for the next distribution. Coordinate payment with Nia.",
         "data": {
           "date": 9,
           "goal": 35000
@@ -160,29 +160,6 @@
         "slot": "",
         "member": "nia",
         "amount": 1
-      }
-    ],
-    "messages": [
-      {
-        "id": "m1",
-        "plugin": "messages",
-        "author": "mara",
-        "body": "The pantry got an extra box of greens. I’ll bring it to the kitchen shift.",
-        "createdAt": -3600000
-      },
-      {
-        "id": "m2",
-        "plugin": "messages",
-        "author": "sam",
-        "body": "Thanks, Mara! I’ll bring the stock pot and some containers.",
-        "createdAt": -1200000
-      },
-      {
-        "id": "m3",
-        "plugin": "messages",
-        "author": "nia",
-        "body": "I added the soup and serving count to Meal planning. There are still a few prep spots open.",
-        "createdAt": -720000
       }
     ]
   },

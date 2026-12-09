@@ -20,7 +20,6 @@ export function sampleCircle(plugins, organizer, timeZone = "America/Denver") {
   for (const item of workspace.commitments) {
     if (Number.isInteger(item.slot)) item.slot = date(item.slot);
   }
-  for (const item of workspace.messages) item.createdAt = new Date(now + item.createdAt).toISOString();
   const defaults = newWorkspace(plugins);
   const enabled = [...new Set([...defaults.enabled, ...workspace.records.map(record => record.plugin)])];
   return { workspace: { ...defaults, ...workspace, enabled }, members: [organizer, ...members] };

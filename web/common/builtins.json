@@ -245,16 +245,6 @@
     ]
   },
   {
-    "id": "messages",
-    "name": "Messages",
-    "singular": "Message",
-    "icon": "message",
-    "tone": "mint",
-    "about": "Talk with the members of your circle in a shared group conversation.",
-    "workflow": "chat",
-    "fields": []
-  },
-  {
     "id": "distros",
     "name": "Distros",
     "singular": "Distro",

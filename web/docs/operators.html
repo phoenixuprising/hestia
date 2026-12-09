@@ -32,7 +32,7 @@
       <p>For PostgreSQL snapshots, <code>pg_dump</code>/<code>pg_restore</code>, and engine-specific restore requirements, read the <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/database.md#back-up-and-restore" rel="noreferrer">database backup and restore guide</a>. Native backups contain encrypted records and readable database metadata. Encrypt those backups separately. Hestia logical exports encrypt the full snapshot, and restoring them requires the source storage key.</p>
     </section>
     <section aria-labelledby="trust"><h2 id="trust">Understand the trust boundary</h2>
-      <p>Rails encrypts messages, activity details, profiles, and circle settings before writing them. The server operator can read them using the instance storage key. Rails enforces membership and organizer permissions. HTTPS protects transport. Passkeys and PRF-based encryption are deferred.</p>
+      <p>Rails encrypts activity details, profiles, and circle settings before writing them. The server operator can read them using the instance storage key. Rails enforces membership and organizer permissions. HTTPS protects transport. Passkeys and PRF-based encryption are deferred.</p>
       <p>Read the <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/security-decisions.md" rel="noreferrer">security decisions and unresolved questions</a> and <a href="https://github.com/phoenixuprising/hestia/blob/main/docs/architecture.md" rel="noreferrer">architecture</a> before evaluating the deployment's privacy guarantees.</p>
     </section>
     <section aria-labelledby="utilities"><h2 id="utilities">Sample data and utilities</h2>

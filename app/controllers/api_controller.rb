@@ -97,12 +97,6 @@ class ApiController < ActionController::API
     end
   end
 
-  def send_message
-    write_circle do |store, row, id|
-      store.change(row, id, input.merge("operation" => "message.send"))
-    end
-  end
-
   def circle_distro
     payload = Database.with_connection do |db|
       member_id = require_session(db)["id"]

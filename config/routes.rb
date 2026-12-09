@@ -45,7 +45,6 @@ Rails.application.routes.draw do
     get "circles/:id/distros/:distro", action: :circle_distro
     post "circles/:id/change", action: :change_circle
     post "circles/:id/save-activity", action: :save_activity
-    post "circles/:id/send-message", action: :send_message
     post "circles/:id/publish/:key", action: :publish
     post "circles/:id/unpublish/:key", action: :unpublish
     post "circles/:id/settings", action: :settings
