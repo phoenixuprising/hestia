@@ -2,7 +2,7 @@
 
 This log describes the current implementation and its limits. It is not a claim of a complete security audit.
 
-## Basic login and server-readable content — November 29, 2026
+## Basic login and server-readable content
 
 The maintainer has deferred passkey authentication and PRF-based content encryption and removed browser-side encryption/key management. Accounts use a username, password, and display name. Normal sign-in on a fresh browser gives access without importing or transferring a key file. No password recovery, administrator reset, or device-approval mechanism is introduced.
 
@@ -10,15 +10,15 @@ Rails receives passwords during setup/sign-in over the configured origin; produc
 
 ### Who can read private data
 
-| Data | Current protection | What the server/database backup can reveal |
+| Data | Current protection | What a native database copy can reveal |
 | --- | --- | --- |
-| Messages, activity details, profiles, circle settings | Membership-based app authorization; HTTPS in transit | Complete plaintext content, names, dates, and timestamps |
-| Membership, commitments, pledges, item loans | Per-request authorization and serialized write transactions | Roles, participants, amounts, active loan identifiers and checkout times |
-| Credentials | Salted scrypt password verifiers; hashed random session/invite tokens | Usernames, password verifiers and authorization metadata; no stored plaintext passwords or raw tokens |
-| Public listings | Explicitly submitted public copy | All published fields are intentionally public |
-| Distros | Circle membership for private details, explicit public copies, hashed guest edit tokens | Private plans and item details, published copies, and contribution metadata |
+| Messages, activity details, profiles, circle settings | Membership checks, encrypted storage, HTTPS in transit | Ciphertext, row IDs, and ciphertext sizes |
+| Membership, commitments, pledges, item loans | Membership checks, encrypted roles and workspace content, serialized writes | Row relationships and ciphertext sizes |
+| Credentials | Encrypted scrypt password verifiers and usernames, keyed username lookup, random token digests | Lookup and token digests, account relationships, and expiry timestamps |
+| Public listings | Explicitly submitted public copy, encrypted title, summary, and time | Index fields including published dates and IDs |
+| Distros | Membership checks, encrypted workspace, explicit public copies, hashed guest edit tokens | Ciphertext and its size |
 
-The instance operator is trusted with private content. A stolen database or unencrypted backup exposes that content. Encrypt backups separately, restrict access, minimize collection, and keep private content out of logs. This implementation does **not** provide end-to-end encryption or hide content from the operator. HTTPS does not change that boundary.
+Rails and the instance operator can read private content with the storage key. A copy of the encrypted database without the key exposes the indexes and metadata listed above. Keep the key outside the database and backups. [Storage implementation](../app/services/storage_encryption.rb)
 
 Rails checks membership on every private circle read/write and organizer privileges on membership, settings, invitations, and publication actions. A former member loses future app access but can retain previously copied content. New members can read existing circle history. Removing a member cancels outstanding invitations and releases commitments; it does not delete their messages/activities or pretend borrowed physical items have been returned. [Circle authorization](../app/services/circle_store.rb) · [Workspace rules](../app/services/workspace.rb)
 
@@ -30,15 +30,19 @@ Item sharing stays circle-only and rejects public publishing. Only the lender ed
 
 ### Private and published distros
 
-Rails stores private distro plans and item details in the circle workspace. Current circle members can read them, and the operator and database backups can see them. The public API returns the explicitly published schedule and item copies. Private contributions toward a public need affect its remaining amount through aggregate quantities. The projection follows Proton Calendar’s distinction between event content and the information required to run a workflow. Hestia enforces access in Rails and trusts the server with plaintext. [Distro storage and public projection](../app/services/distro_store.rb) · [Proton Calendar security model](https://proton.me/blog/protoncalendar-security-model)
+Rails stores private distro plans and item details in the encrypted circle workspace. Current circle members and the operator can read them through the application. The public API returns the explicitly published schedule and item copies. Private contributions toward a public need affect its remaining amount through aggregate quantities. The projection follows Proton Calendar’s distinction between event content and the information required to run a workflow. Hestia enforces access in Rails and trusts the server with plaintext. [Distro storage and public projection](../app/services/distro_store.rb) · [Proton Calendar security model](https://proton.me/blog/protoncalendar-security-model)
 
 Private schedule edits preserve the published copy. Publishing requires the organizer who created the distro to submit the public name, times, and locations explicitly. Rails derives the public schedule from those fields. Moving a public meal uses the published appointment for the previous public date, time, and location. Public meal pages receive per-need availability computed in Rails without private contribution records or identifiers. This limits what a guest learns about private contributions while preserving the information needed to sign up. [Distro write and read rules](../app/services/distro_store.rb) · [Proton Calendar security model](https://proton.me/blog/protoncalendar-security-model)
 
 Guests receive a random edit token for one contribution. Rails stores its digest. The browser keeps the token in the link fragment and sends it in the request body for edits and cancellations. Anyone with the link can manage that contribution. Rails serializes writes so simultaneous signups respect the remaining amount. [Public distro route](../app/controllers/api_controller.rb) · [Token and quantity checks](../app/services/distro_store.rb)
 
-### Fresh database, no automatic conversion
+## Server-side encryption at rest
 
-The plaintext storage baseline is `001_plaintext`. Startup rejects previous encrypted schemas, previous migration markers, and unversioned application tables before rewriting application schema/data. It does not decrypt or silently discard existing ciphertext. Plaintext exports/imports must use matching versions and table sets. Preserve old databases, backups, and browser-held keys; converting old encrypted content or resetting a live installation requires a separate explicit decision. [Storage guard](../app/services/database.rb) · [Backup and transfer](database.md)
+Hestia uses Rails authenticated AES-256-GCM encryption for account fields, circle fields and workspaces, member and invite roles, and listing payloads. Each encrypted value is bound to its record and field. HKDF derives separate keys for records, transfers, and HMAC-SHA-256 username lookup from a random operator-held key. The lookup stores a keyed digest so sign-in and username uniqueness can use an index. A logical export encrypts the complete snapshot as a separate authenticated envelope. [Storage implementation](../app/services/storage_encryption.rb) · [Transfer implementation](../app/services/database_transfer.rb)
+
+Proton's security model names the systems that handle keys and plaintext. Hestia applies that distinction by keeping key custody with the instance operator and limiting the database service to encrypted fields and query metadata. Rails handles plaintext for normal sign-in, circle, and publishing workflows. Volume and native backup encryption cover the remaining database metadata. A compromise of Rails or the operator's key gives access to private content. [Proton Drive threat model](https://proton.me/blog/proton-drive-threat-model) · [Proton Calendar security model](https://proton.me/blog/protoncalendar-security-model)
+
+The `001_encrypted` baseline starts with a fresh SQLite database or PostgreSQL schema. Startup verifies the mounted key before accepting an existing encrypted database. Operators restore with the original key and keep its protected copy separate from database copies. Key loss makes encrypted content unrecoverable. Key rotation needs a design for re-encrypting records, rebuilding username lookups, and restoring older encrypted exports. [Startup guard](../app/services/database.rb) · [Deployment and backup](database.md#storage-key-and-fresh-database)
 
 ## Historical encryption work and deferred research
 

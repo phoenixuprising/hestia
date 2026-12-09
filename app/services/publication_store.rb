@@ -1,7 +1,7 @@
 class PublicationStore
   include Validation
 
-  PUBLIC_COLUMNS = "id, title, summary, date, time".freeze
+  COLUMNS = "id, circle_id, record_id, date, payload".freeze
   PAGE_SIZE = 50
 
   def initialize(db)
@@ -14,14 +14,14 @@ class PublicationStore
       date, id = cursor.split("/", 2)
       require!(cursor.empty? || (date?(date) && id.present?), 400, "Invalid page cursor.")
       @db.execute(<<~SQL, [date.to_s, id.to_s, PAGE_SIZE + 1])
-        SELECT #{PUBLIC_COLUMNS} FROM publications
+        SELECT #{COLUMNS} FROM publications
         WHERE date<>'' AND (date,id)>(?,?) ORDER BY date,id LIMIT ?
       SQL
     else
-      @db.execute("SELECT #{PUBLIC_COLUMNS} FROM publications WHERE id>? ORDER BY id LIMIT ?",
+      @db.execute("SELECT #{COLUMNS} FROM publications WHERE id>? ORDER BY id LIMIT ?",
         [cursor, PAGE_SIZE + 1])
     end
-    listings = rows.first(PAGE_SIZE)
+    listings = rows.first(PAGE_SIZE).map { |row| public_data(row) }
     next_page = if rows.size > PAGE_SIZE
       last = listings.last
       calendar ? last.values_at("date", "id").join("/") : last.fetch("id")
@@ -30,13 +30,15 @@ class PublicationStore
   end
 
   def find(id)
-    row = @db.get_first_row("SELECT #{PUBLIC_COLUMNS} FROM publications WHERE id=?", [id])
+    row = @db.get_first_row("SELECT #{COLUMNS} FROM publications WHERE id=?", [id])
     require!(row, 404, "Public listing not found.")
-    row
+    public_data(row)
   end
 
   def for_circle(circle_id)
-    @db.execute("SELECT #{PUBLIC_COLUMNS}, record_id AS \"recordId\" FROM publications WHERE circle_id=?", [circle_id])
+    @db.execute("SELECT #{COLUMNS} FROM publications WHERE circle_id=?", [circle_id]).map do |row|
+      public_data(row).merge("recordId" => row.fetch("record_id"))
+    end
   end
 
   def self.publishable?(plugin) = plugin&.fetch("workflow") != "lending"
@@ -53,11 +55,12 @@ class PublicationStore
     require!(time.empty? || (date.present? && /\A([01]\d|2[0-3]):[0-5]\d\z/.match?(time)),
       400, "Choose a valid date and time.")
 
-    @db.execute(<<~SQL, [SecureRandom.uuid, circle_id, record_id, plugin_id, title, summary, date, time])
-      INSERT INTO publications (id, circle_id, record_id, plugin_id, title, summary, date, time)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    payload = StorageEncryption.encrypt({ "title" => title, "summary" => summary, "time" => time }, "publications", circle_id, record_id, date)
+    @db.execute(<<~SQL, [SecureRandom.uuid, circle_id, record_id, plugin_id, date, payload])
+      INSERT INTO publications (id, circle_id, record_id, plugin_id, date, payload)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (circle_id, record_id) DO UPDATE SET
-        title=excluded.title, summary=excluded.summary, date=excluded.date, time=excluded.time
+        date=excluded.date, payload=excluded.payload
     SQL
   end
 
@@ -67,5 +70,10 @@ class PublicationStore
 
   def unpublish_utility(circle_id, plugin_id)
     @db.execute("DELETE FROM publications WHERE circle_id=? AND plugin_id=?", [circle_id, plugin_id])
+  end
+
+  private def public_data(row)
+    payload = StorageEncryption.decrypt(row.fetch("payload"), "publications", *row.values_at("circle_id", "record_id", "date"))
+    row.slice("id", "date").merge(payload.slice("title", "summary", "time"))
   end
 end
