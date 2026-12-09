@@ -82,9 +82,12 @@ jobs:
       - name: Build production image
         run: docker build --tag hestia-ci:local .
       - name: Render default Compose configuration
+        env:
+          HESTIA_STORAGE_KEY_FILE: /tmp/hestia-ci-storage-key
         run: docker compose -f compose.yaml config --quiet
       - name: Render PostgreSQL Compose configuration
         env:
+          HESTIA_STORAGE_KEY_FILE: /tmp/hestia-ci-storage-key
           HESTIA_POSTGRES_PASSWORD_FILE: /tmp/hestia-postgres-password
           HESTIA_POSTGRES_ADMIN_PASSWORD_FILE: /tmp/hestia-postgres-admin-password
         run: |

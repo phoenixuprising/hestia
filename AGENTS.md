@@ -25,8 +25,8 @@ These are requirements for future development.
 
 ## Private data
 
-- Hestia currently uses username/password login and membership-based access. Rails and database backups can read chat bodies, activity details, circle settings, and display names. Keep private content and credentials out of logs and public responses; publish only explicitly submitted public-copy fields.
-- Passkey authentication and PRF-based encryption are deferred. This plaintext version requires fresh databases and rejects older encrypted schemas without converting or deleting them. Preserve existing databases and browser keys; a live reset or data migration requires separate operator approval.
+- Hestia uses username/password login and membership-based access. Rails uses an operator-held key to encrypt private content before storing it. Keep private content, storage keys, and credentials out of logs and public responses. Publish only explicitly submitted public-copy fields.
+- Passkey authentication and PRF-based encryption are deferred. The encrypted storage baseline starts on a separate empty database and refuses older schemas. A live reset or data migration requires separate operator approval.
 
 ## Security decisions
 

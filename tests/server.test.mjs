@@ -314,7 +314,11 @@ test("circle access, commitments, installed plugins, and persisted messages", { 
   await database.snapshot(path.join(dir, "persisted.snapshot"));
   const bytes = await readFile(path.join(dir, "persisted.snapshot"));
   for (const value of [clear, "Soup for 20", "mealie.example.org", ownerInput.circleName, firstDelivery, changedName]) {
-    assert.ok(bytes.includes(value));
+    assert.ok(!bytes.includes(value));
+  }
+  if (database.env.DB_ADAPTER === "sqlite3") {
+    const data = await readFile(database.env.DB_PATH);
+    for (const value of [clear, "Soup for 20", "mealie.example.org", ownerInput.circleName, changedName]) assert.ok(!data.includes(value));
   }
   for (const secret of [password, owner.split("=")[1], invite.code]) assert.ok(!bytes.includes(secret));
   await start();

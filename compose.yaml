@@ -8,6 +8,9 @@ services:
     restart: unless-stopped
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      HESTIA_STORAGE_KEY_FILE: /run/secrets/hestia_storage_key
+    secrets:
+      - hestia_storage_key
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     volumes:
@@ -18,3 +21,7 @@ services:
 
 volumes:
   circle-data:
+
+secrets:
+  hestia_storage_key:
+    file: ${HESTIA_STORAGE_KEY_FILE:?Set HESTIA_STORAGE_KEY_FILE to a private key file outside this repository}

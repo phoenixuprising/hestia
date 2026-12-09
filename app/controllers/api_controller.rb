@@ -26,7 +26,7 @@ class ApiController < ActionController::API
   def login
     require!(input.keys.sort == %w[handle password], 400, "Send a username and password.")
     handle, password = credentials(first_use: false)
-    user = Database.with_connection { |db| db.get_first_row("SELECT id,password FROM users WHERE handle=?", [handle]) }
+    user = Database.with_connection { |db| AccountStore.new(db).find(handle) }
     require!(Security.match_password?(password, user&.fetch("password")), 401, "Username or password is incorrect.")
     cookie, payload = Database.write do |db|
       store = AccountStore.new(db)
@@ -41,10 +41,10 @@ class ApiController < ActionController::API
   def register = create_account(setup: false)
 
   def profile
-    write_account do |db, store, session|
+    write_account do |_db, store, session|
       require!(input.keys == ["name"], 400, "Only the display name can be changed.")
       name = text(input["name"], 60, "Display name", required: true)
-      db.execute("UPDATE users SET name=? WHERE id=?", [name, session["id"]])
+      store.rename(session.fetch("id"), name)
       store.user_view(session["id"])
     end
   end
@@ -131,7 +131,7 @@ class ApiController < ActionController::API
     payload = Database.write do |db|
       with_public_distro(db) do |store, workspace|
         result = store.change(input.merge("id" => params[:distro]))
-        db.execute("UPDATE circles SET workspace=? WHERE id=?", [JSON.generate(workspace), params[:circle]])
+        CircleStore.new(db).save_workspace(params[:circle], workspace)
         result.merge(distro: store.public_view(params[:distro]))
       end
     end
@@ -199,9 +199,8 @@ class ApiController < ActionController::API
   private
 
   def with_public_distro(db)
-    raw = db.get_first_value("SELECT workspace FROM circles WHERE id=?", [params[:circle]])
-    require!(raw, 404, "Distro not found.")
-    workspace = JSON.parse(raw)
+    workspace = CircleStore.new(db).load_workspace(params[:circle])
+    require!(workspace, 404, "Distro not found.")
     store = DistroStore.new(workspace, account_session(db)&.fetch("id"), nil, public_access: true)
     yield store, workspace
   end

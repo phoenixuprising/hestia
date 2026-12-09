@@ -74,10 +74,11 @@ test("item sharing is circle-only, lender-managed, and transactionally exclusive
   });
   await inspectWorkspace(`Database.write do |db|
     id = ENV.fetch("FIXTURE_CIRCLE_ID")
-    data = JSON.parse(db.get_first_value("SELECT workspace FROM circles WHERE id=?", [id]))
+    store = CircleStore.new(db)
+    data = store.load_workspace(id)
     data.delete("loans")
     data["compatibilityFixture"] = { "preserved" => true }
-    db.execute("UPDATE circles SET workspace=? WHERE id=?", [JSON.generate(data), id])
+    store.save_workspace(id, data)
   end`);
   const plugin = (await view()).plugins.find(candidate => candidate.id === "item-sharing");
   assert.equal(plugin.enabled, false);
@@ -166,7 +167,7 @@ test("item sharing is circle-only, lender-managed, and transactionally exclusive
   assert.equal(item((await view(loser)), id).progress.mine, 0);
   assert.equal(item((await view(lender)), id).progress.count, 1);
   const compatible = await inspectWorkspace(`Database.with_connection do |db|
-    data = JSON.parse(db.get_first_value("SELECT workspace FROM circles WHERE id=?", [ENV.fetch("FIXTURE_CIRCLE_ID")]))
+    data = CircleStore.new(db).load_workspace(ENV.fetch("FIXTURE_CIRCLE_ID"))
     puts JSON.generate(data.slice("compatibilityFixture", "loans"))
   end`);
   const migrated = JSON.parse(compatible.stdout.trim());
@@ -209,12 +210,12 @@ test("item sharing is circle-only, lender-managed, and transactionally exclusive
   await change(enabled);
   assert.equal(item((await view()), id).progress.loan.id, thirdLoan.id);
   await stop();
-  const snapshot = path.join(dir, "private-snapshot.json");
+  const snapshot = path.join(dir, "private-snapshot.enc");
   await database.snapshot(snapshot);
   const stored = [await readFile(snapshot)];
   if (database.env.DB_ADAPTER === "sqlite3") stored.push(await readFile(database.env.DB_PATH));
   for (const bytes of stored) {
-    for (const plaintext of [name, instructions, description, "Name-only item fixture"]) assert.ok(bytes.includes(plaintext), plaintext);
+    for (const plaintext of [name, instructions, description, "Name-only item fixture"]) assert.ok(!bytes.includes(plaintext), plaintext);
   }
   await Promise.all(servers.map(server => server.start()));
   assert.equal(item((await view()), id).progress.loan.id, thirdLoan.id);

@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 
 unless ARGV.length == 2 && %w[export import].include?(ARGV.first)
-  warn "Usage: bin/database <export|import> <private-json-file>"
+  warn "Usage: bin/database <export|import> <encrypted-transfer-file>"
   exit 1
 end
 

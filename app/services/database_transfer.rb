@@ -2,7 +2,7 @@ module DatabaseTransfer
   class Invalid < StandardError; end
 
   def self.tables(connection)
-    connection.tables.sort - %w[hestia_schema_migrations ar_internal_metadata schema_migrations]
+    connection.tables.sort - %w[hestia_schema_migrations hestia_storage_key ar_internal_metadata schema_migrations]
   end
 
   def self.versions(db)
@@ -19,15 +19,15 @@ module DatabaseTransfer
             rows = db.execute("SELECT * FROM #{connection.quote_table_name(table)}")
             [table, { "columns" => columns, "rows" => rows.map { |row| row.values_at(*columns) } }]
           end
-          file.write(JSON.generate("format" => 1, "migrations" => versions(db), "tables" => data))
+          file.write(StorageEncryption.export("format" => 2, "migrations" => versions(db), "tables" => data))
         end
       end
     end
   end
 
   def self.import(path)
-    snapshot = JSON.parse(File.binread(path))
-    raise Invalid, "Unsupported transfer file." unless snapshot.is_a?(Hash) && snapshot["format"] == 1 && snapshot["tables"].is_a?(Hash)
+    snapshot = StorageEncryption.import(File.binread(path))
+    raise Invalid, "Unsupported transfer file." unless snapshot.is_a?(Hash) && snapshot["format"] == 2 && snapshot["tables"].is_a?(Hash)
     ActiveRecord::Base.connection_pool.with_connection do |connection|
       db = Database::Connection.new(connection)
       db.transaction do
@@ -55,5 +55,7 @@ module DatabaseTransfer
         end
       end
     end
+  rescue StorageEncryption::Invalid
+    raise Invalid, "The transfer could not be unlocked. Use an encrypted transfer and the source storage key."
   end
 end
