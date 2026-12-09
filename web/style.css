@@ -1,3 +1,5 @@
+@import "./palettes.css";
+
 :root {
   color-scheme: light dark;
   --canvas: light-dark(#f5f1e9, #20232d);
@@ -466,16 +468,16 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 }
 .distro-row .button-row { justify-content: flex-end; flex: 0 0 auto; max-width: 50%; }
 .distro-needs .distro-row:last-child { padding-bottom: 0; }
-.distro-contributions h3:nth-of-type(1) { --tone-text: light-dark(#145b4c, #a5efcf); }
-.distro-contributions h3:nth-of-type(2), .distro-upcoming .text-link { --tone-text: light-dark(#285277, #a9d6ff); }
-.distro-contributions h3 { color: var(--tone-text); font: 700 .875rem var(--sans); border-bottom: 1px solid var(--line); margin: 12px 0 0; padding-bottom: 6px; }
+.distro-contributions h3 { color: var(--tone-text, var(--ink)); font: 700 .875rem var(--sans); border-bottom: 1px solid var(--line); margin: 12px 0 0; padding-bottom: 6px; }
+.distro-contributions .distro-contribution-food { --tone-text: light-dark(#145b4c, #a5efcf); }
+.distro-contributions .distro-contribution-supplies { --tone-text: light-dark(#285277, #a9d6ff); }
+.distro-upcoming .text-link { --tone-text: light-dark(#285277, #a9d6ff); color: var(--tone-text); text-decoration: underline; }
 .distro-contributions details { color: var(--green); font-size: .875rem; margin-top: 5px; }
 .distro-contributions summary { cursor: pointer; }
 .distro-contributions details p { margin: 5px 0 0; color: var(--ink); }
 .distro-upcoming { padding-top: 14px; border-top: 1px solid var(--line); }
 .distro-upcoming ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .distro-upcoming li { overflow-wrap: anywhere; }
-.distro-upcoming .text-link { color: var(--tone-text); }
 .distro-public-shell { width: min(900px, calc(100% - 32px)); margin: 24px auto; }
 .distro-public-shell .brand { display: inline-flex; margin-bottom: 18px; }
 .distro-form-group { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 9px; }

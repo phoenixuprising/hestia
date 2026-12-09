@@ -297,7 +297,7 @@ const actions = {
   ...distroHandlers.action,
   menu: toggleMenu,
   close: closeModal,
-  "user-settings": () => showModal(userSettings(window.hestiaAppearance.preference)),
+  "user-settings": () => showModal(userSettings(window.hestiaAppearance.preference, window.hestiaAppearance.palette, window.hestiaAppearance.palettes)),
   "edit-profile": () => { if (!demo && state.account) showModal(profileForm(state.account)); },
   new() {
     const plugin = state.route.page === "utility" ? pluginOf(state, state.route.id) : null;
@@ -577,6 +577,11 @@ document.addEventListener("input", event => {
 
 document.addEventListener("change", event => {
   updateDistroInputs(event.target);
+  if (event.target.dataset.setting === "palette") {
+    const saved = window.hestiaAppearance.setPalette(event.target.value);
+    document.querySelector("#palette-status").textContent = saved ? "Palette saved on this browser." :
+      "Browser storage is unavailable. This choice applies until this page closes.";
+  }
   if (event.target.dataset.setting === "appearance") {
     const saved = window.hestiaAppearance.set(event.target.value);
     document.querySelector("#appearance-status").textContent = saved ? "Appearance saved on this browser." :

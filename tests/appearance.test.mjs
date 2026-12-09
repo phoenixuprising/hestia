@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
+import { palettes } from "../.storybook/palette.js";
 
 const source = new URL("../web/public/appearance.js", import.meta.url);
 
-async function browser({ stored, dark = false, storageBlocked = false, mediaAvailable = true } = {}) {
+async function browser({ stored, paletteStored, dark = false, storageBlocked = false, mediaAvailable = true } = {}) {
   const values = new Map(stored === undefined ? [] : [["hestia-appearance-v1", stored]]);
+  if (paletteStored !== undefined) values.set("hestia-palette-v1", paletteStored);
   const listeners = new Set();
   const root = { dataset: {}, removeAttribute(name) { delete this.dataset[name.slice(5)]; } };
   const media = { matches: dark, addEventListener(_name, callback) { listeners.add(callback); } };
@@ -22,10 +24,17 @@ async function browser({ stored, dark = false, storageBlocked = false, mediaAvai
   } };
 }
 
+test("browser bootstrap and Storybook expose the same palette choices", async () => {
+  const page = await browser();
+  assert.deepEqual(Array.from(page.appearance.palettes), palettes);
+});
+
 test("appearance defaults to System and follows live OS changes before the app renders", async () => {
   const page = await browser({ dark: true });
   assert.equal(page.appearance.preference, "system");
   assert.equal(page.root.dataset.theme, "dark");
+  assert.equal(page.appearance.palette, "playful");
+  assert.equal(page.root.dataset.palette, "playful");
   page.changeOS(false);
   assert.equal(page.root.dataset.theme, "light");
 });
@@ -57,6 +66,25 @@ test("invalid or unavailable storage safely defaults to System without blocking 
   assert.equal(blocked.root.dataset.theme, "light");
   blocked.changeOS(true);
   assert.equal(blocked.root.dataset.theme, "light");
+});
+
+test("palette is browser-local, independently validated and independent from appearance", async () => {
+  const page = await browser({ dark: true });
+  assert.equal(page.appearance.setPalette("coastal"), true);
+  assert.equal(page.root.dataset.palette, "coastal");
+  assert.equal(page.root.dataset.theme, "dark");
+  assert.equal(page.values.get("hestia-appearance-v1"), undefined);
+  const restored = await browser({ paletteStored: page.values.get("hestia-palette-v1"), dark: false });
+  assert.equal(restored.appearance.palette, "coastal");
+  assert.equal(restored.root.dataset.palette, "coastal");
+  assert.equal(restored.root.dataset.theme, "light");
+  const malformed = await browser({ paletteStored: "bad" });
+  assert.equal(malformed.appearance.palette, "playful");
+  assert.equal(malformed.appearance.setPalette("bad"), true);
+  assert.equal(malformed.root.dataset.palette, "playful");
+  const blocked = await browser({ storageBlocked: true });
+  assert.equal(blocked.appearance.setPalette("orchard"), false);
+  assert.equal(blocked.appearance.palette, "orchard");
 });
 
 test("missing matchMedia leaves System to CSS and still supports explicit overrides", async () => {

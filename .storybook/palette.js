@@ -1,4 +1,4 @@
-export const palettes = ["playful", "earthy", "coastal", "orchard", "muted"];
+export const palettes = Object.freeze(["playful", "earthy", "coastal", "orchard", "muted"]);
 
 export function applyPreviewGlobals(root, globals = {}) {
   root.dataset.theme = globals.theme === "dark" ? "dark" : "light";

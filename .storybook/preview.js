@@ -1,5 +1,4 @@
 import "../web/style.css";
-import "./palettes.css";
 import { applyPreviewGlobals, palettes } from "./palette.js";
 
 export const initialGlobals = { theme: "light", palette: "playful" };

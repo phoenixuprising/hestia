@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { palettes } from "../.storybook/palette.js";
 
-const css = await readFile(new URL("../web/style.css", import.meta.url), "utf8");
-const previewCss = await readFile(new URL("../.storybook/palettes.css", import.meta.url), "utf8");
+const css = (await readFile(new URL("../web/style.css", import.meta.url), "utf8")).replace('@import "./palettes.css";', "");
+const previewCss = await readFile(new URL("../web/palettes.css", import.meta.url), "utf8");
 const tones = ["peach", "mint", "gold", "sage", "lavender", "blue"];
 
 function declarations(source, selector) {
@@ -58,15 +58,30 @@ for (const palette of palettes) {
       check("on-accent", "green-dark");
       check("avatar-ink", "avatar-bg");
       check("toast-ink", "toast-bg");
+      const needs = { ...tokens, ...declarations(css, ".distro-needs"), ...declarations(previewCss, `${selector} .distro-needs`) };
+      const needsBackground = palette === "muted" ? "green-soft" : "tone-bg";
+      for (const foreground of ["ink", "muted", "green"]) check(foreground, needsBackground, 4.5, needs);
+      check("focus", needsBackground, 3, needs);
+      const date = { ...tokens, ...declarations(css, ".distro-date"), ...declarations(previewCss, `${selector} .distro-date`) };
       if (palette !== "muted") {
-        const needs = { ...tokens, ...declarations(css, ".distro-needs"), ...declarations(previewCss, `${selector} .distro-needs`) };
-        for (const foreground of ["ink", "muted", "green"]) check(foreground, "tone-bg", 4.5, needs);
-        const date = { ...tokens, ...declarations(css, ".distro-date"), ...declarations(previewCss, `${selector} .distro-date`) };
         check("tone-text", "tone-bg", 4.5, date);
-        for (const heading of [".distro-contributions h3:nth-of-type(1)", ".distro-contributions h3:nth-of-type(2)", ".distro-upcoming .text-link"]) {
-          check("tone-text", "canvas", 4.5, { ...tokens, ...declarations(css, heading), ...declarations(previewCss, `${selector} ${heading}`) });
+        for (const heading of [".distro-contributions .distro-contribution-food", ".distro-contributions .distro-contribution-supplies", ".distro-upcoming .text-link"]) {
+          const scoped = { ...tokens, ...declarations(css, heading), ...declarations(previewCss, `${selector} ${heading}`) };
+          check("tone-text", "canvas", 4.5, scoped);
         }
+        const defaultHeading = { ...tokens, ...declarations(css, ".distro-contributions h3") };
+        check("ink", "canvas", 4.5, defaultHeading);
       }
+      if (palette === "muted") {
+        const greenHeading = { ...tokens, ...declarations(css, ".distro-contributions .distro-contribution-food"), ...declarations(previewCss, `${selector} .distro-contributions .distro-contribution-food`) };
+        check("green", "canvas", 4.5, greenHeading);
+        const greenLink = { ...tokens, ...declarations(css, ".distro-upcoming .text-link"), ...declarations(previewCss, `${selector} .distro-upcoming .text-link`) };
+        check("green", "canvas", 4.5, greenLink);
+        check("green", "paper", 4.5, date);
+      }
+      check("ink", "white");
+      check("green", "surface-hover");
+      check("focus", "canvas", 3);
       for (const tone of tones) {
         const scoped = { ...tokens, ...declarations(css, `.tone-${tone}`), ...declarations(previewCss, `${selector} .tone-${tone}`) };
         check("tone-text", "tone-bg", 4.5, scoped);
