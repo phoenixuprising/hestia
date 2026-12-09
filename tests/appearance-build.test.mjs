@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,9 @@ test("production and demo emit a synchronous same-origin appearance bootstrap be
     assert.ok(html.indexOf(bootstrap[0]) < html.indexOf('<link rel="stylesheet"'), `${mode}: stylesheet precedes bootstrap`);
     assert.ok(html.indexOf(bootstrap[0]) < html.indexOf('<script type="module"'), `${mode}: app precedes bootstrap`);
     assert.equal(await readFile(path.join(output, bootstrap[1]), "utf8"), await readFile(path.join(root, "web/public/appearance.js"), "utf8"));
+    const assets = await readdir(path.join(output, "assets"));
+    const css = (await Promise.all(assets.filter(file => file.endsWith(".css")).map(file => readFile(path.join(output, "assets", file), "utf8")))).join("\n");
+    assert.match(css, /data-palette.{0,3}earthy/);
     assert.match(html, /script-src 'self'/);
     assert.doesNotMatch(html, /unsafe-inline|<script[^>]*>\s*[^<\s]/i);
     const docs = await readFile(path.join(output, "docs/index.html"), "utf8");

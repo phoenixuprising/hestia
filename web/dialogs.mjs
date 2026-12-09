@@ -69,12 +69,17 @@ export function activityForm(state, plugin, record) {
     </form>`, "Visible to members of " + state.circle.name + ".");
 }
 
-export function userSettings(preference) {
+export function userSettings(preference, palette, palettes) {
   return frame("User settings", `<div class="form-stack">
     <label class="field"><span>Appearance</span><select data-setting="appearance" aria-describedby="appearance-scope appearance-status">
       ${[["light", "Light"], ["dark", "Dark"], ["system", "System — follow your device"]].map(([value, label]) =>
         `<option value="${value}"${value === preference ? " selected" : ""}>${label}</option>`).join("")}
     </select></label>
+    <label class="field"><span>Palette</span><select data-setting="palette" aria-describedby="palette-scope palette-status">
+      ${palettes.map(value => `<option value="${value}"${value === palette ? " selected" : ""}>${value[0].toUpperCase() + value.slice(1)}</option>`).join("")}
+    </select></label>
+    <p class="quiet" id="palette-scope">Saved only in this browser. Documentation follows your device instead.</p>
+    <p class="quiet" id="palette-status" role="status"></p>
     <p class="quiet" id="appearance-scope">Saved only in this browser, including before sign-in. This does not change your profile, circle, or anyone else’s view. Documentation follows your device instead.</p>
     <p class="quiet" id="appearance-status" role="status"></p>
     <div class="dialog-actions"><button class="btn btn-primary" data-action="close" type="button">Done</button></div>

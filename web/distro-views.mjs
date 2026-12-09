@@ -83,7 +83,7 @@ function contributions(entry, meal, guestEdit, hasWorkspaceAccess) {
   return `<section class="distro-contributions"><h2>What people are bringing</h2>
     ${["food", "supplies"].map(type => {
       const rows = items.filter(row => row.type === type);
-      return `<h3>${type === "food" ? "Food" : "Supplies"}</h3><ul class="distro-list">
+      return `<h3 class="distro-contribution-${type}">${type === "food" ? "Food" : "Supplies"}</h3><ul class="distro-list">
         ${rows.map(item => {
           const { name, unit, ingredients, allergens, other } = item.details;
           const amount = [item.quantity, unit].filter(Boolean).join(" ");

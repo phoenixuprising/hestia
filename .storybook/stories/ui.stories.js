@@ -1,3 +1,4 @@
+import { palettes } from "../palette.js";
 import { cardGrid } from "../../web/views.mjs";
 import { profileForm, userSettings } from "../../web/dialogs.mjs";
 
@@ -6,7 +7,7 @@ import { dialogStory } from "./dialog-story.js";
 export default { title: "Hestia/Interface" };
 
 export const UserSettings = {
-  render: dialogStory(userSettings("light"))
+  render: dialogStory(userSettings("light", "playful", palettes))
 };
 
 export const Profile = {
