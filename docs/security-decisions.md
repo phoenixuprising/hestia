@@ -70,7 +70,7 @@ Proton's models remain useful reference points, not protections Hestia currently
 
 ## Separate adversarial security review workflow
 
-**Status:** implemented and exercised locally with mocked responses; hosted operation is unverified. The workflow is separate from the existing PR review. Automatic paid requests require `HESTIA_ADVERSARIAL_REVIEW_ENABLED=true`; manual paid dispatch requires `paid_smoke=true`. The existing environment holds the provider key and exposes it only to the paid step. The workflow grants `contents: read` only and publishes no PR review comments.
+**Status:** implemented and exercised locally with mocked responses; hosted operation is unverified. The workflow is separate from the existing PR review. Provider review runs by default for eligible public PR events and trusted manual PR/threat-model dispatches, and may incur charges. The existing environment holds the provider key and exposes it only to the paid step. Disable this workflow to stop its provider usage. The workflow grants `contents: read` only and publishes no PR review comments.
 
 GitHub and its trusted runner see the public PR metadata; OpenAI sees selected PR excerpts or the screened, checked-in boundary inventory as plaintext. Neither mode uses application data or keys. Like [Proton Drive’s threat model](https://proton.me/blog/proton-drive-threat-model), this distinction makes the systems that can read plaintext explicit. The inventory-based threat assessment is not a review of the whole repository or a deployed instance. Manual triage is required. See [operation, limitations, and source revisions](adversarial-security-review.md). Hosted compatibility, actual spend controls, and provider retention remain unverified.
 
