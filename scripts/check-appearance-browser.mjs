@@ -178,6 +178,12 @@ try {
     await evaluate(`document.querySelector('a[aria-label="User settings"]').click()`);
     await wait("settingsPage");
     assert.equal(await evaluate("document.activeElement.id"), "user-settings-heading", "Opening settings did not focus its heading");
+    assert.equal(await evaluate('getComputedStyle(document.activeElement).outlineStyle'), "none", "Focused settings heading has a visible outline");
+    await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    assert.equal(await evaluate('document.activeElement.matches("[data-setting=appearance]")'), true, "Tab from settings heading did not reach the appearance control");
+    assert.equal(await evaluate('getComputedStyle(document.activeElement).outlineStyle !== "none" && document.activeElement.matches(":focus-visible")'), true, "Appearance control lacks visible keyboard focus");
+    await evaluate('document.querySelector("#user-settings-heading").focus()');
   };
   const assertGuest = async () => {
     await wait("loginForm");
