@@ -45,6 +45,24 @@ test('rejects invalid response metadata and body bytes uniformly',async()=>{
  assert.deepEqual(await invoke(async()=>over),{status:'unavailable'});
 });
 
+test('emits only allowlisted diagnostics and numeric HTTP status',async()=>{
+ const cases=[[401,'upstream_http'],[429,'upstream_http'],[503,'upstream_http']];
+ for (const [status, kind] of cases) {
+  let diagnostic; const raw='sensitive provider body';
+  const result=await postResponses(request,{fetch:async()=>response(bytes(raw),{status}),apiKey:key,onFailure:value=>{diagnostic=value;}});
+  assert.deepEqual(result,{status:'unavailable'}); assert.deepEqual(diagnostic,{kind,status});
+  assert.doesNotMatch(JSON.stringify(diagnostic),/sensitive|synthetic-key-sentinel/);
+ }
+ let diagnostic;
+ const onFailure=value=>{diagnostic=value;};
+ await postResponses(request,{fetch:async()=>{throw new Error('private body');},apiKey:key,onFailure});
+ assert.deepEqual(diagnostic,{kind:'deadline_or_network'});
+ await postResponses(request,{fetch:async()=>({...response(bytes('private body')),headers:new Headers({'content-type':'text/plain'})}),apiKey:key,onFailure});
+ assert.deepEqual(diagnostic,{kind:'response_shape'});
+ await postResponses(request,{fetch:async()=>assert.fail('missing key must not send a request'),onFailure});
+ assert.deepEqual(diagnostic,{kind:'credential_or_request'});
+});
+
 test('uses fixed safe output for hostile injected fetch and does not expose credentials',async()=>{
  for(const fetch of [async()=>{throw new Error(`provider ${key}`);},async()=>{throw `${key} leaked`;}]) {
   const out=await invoke(fetch); assert.deepEqual(out,{status:'unavailable'});

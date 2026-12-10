@@ -29,19 +29,27 @@ function cancelOnce(target) {
   };
 }
 
-export async function postResponses(request, {fetch: injectedFetch, apiKey, deadlineMs} = {}) {
+const SAFE_FAILURES = new Set(['credential_or_request', 'deadline_or_network', 'upstream_http', 'response_shape']);
+function notify(callback, kind, status) {
+  if (!SAFE_FAILURES.has(kind) || typeof callback !== 'function') return;
+  try { callback(Object.freeze(status === undefined ? {kind} : {kind, status})); } catch {}
+}
+
+export async function postResponses(request, {fetch: injectedFetch, apiKey, deadlineMs, onFailure} = {}) {
   if (!validRequest(request) || typeof injectedFetch !== 'function' || typeof apiKey !== 'string' ||
       !apiKey.length || /[\r\n]/.test(apiKey) ||
       deadlineMs !== undefined && (!Number.isSafeInteger(deadlineMs) || deadlineMs <= 0 || deadlineMs > MAX_DEADLINE_MS)) {
+    notify(onFailure, 'credential_or_request');
     return SAFE_UNAVAILABLE;
   }
   let body;
-  try { body = JSON.stringify(request); } catch { return SAFE_UNAVAILABLE; }
+  try { body = JSON.stringify(request); } catch { notify(onFailure, 'credential_or_request'); return SAFE_UNAVAILABLE; }
   const timeout = deadlineMs ?? DEFAULT_DEADLINE_MS;
   const controller = new AbortController();
   let timedOut = false;
   let response = null;
   let reader = null;
+  let failure = 'deadline_or_network';
   let cancel = () => {};
   let timer;
   const deadline = new Promise((_, reject) => {
@@ -53,7 +61,12 @@ export async function postResponses(request, {fetch: injectedFetch, apiKey, dead
       headers:{Accept:'application/json','Accept-Encoding':'identity','Content-Type':'application/json',Authorization:`Bearer ${apiKey}`}, body
     });
     if (timedOut) { cancel = cancelOnce(response?.body); cancel(); throw new Error('deadline'); }
-    if (!response || response.url !== ENDPOINT || response.redirected !== false || response.status !== 200) throw new Error('response');
+    failure = 'response_shape';
+    if (!response || response.url !== ENDPOINT || response.redirected !== false) throw new Error('response');
+    if (response.status !== 200) {
+      if (Number.isInteger(response.status) && response.status >= 400 && response.status <= 599) failure = 'upstream_http';
+      throw new Error('response');
+    }
     const headers = response.headers;
     const type = headers?.get?.('content-type');
     const encoding = headers?.get?.('content-encoding');
@@ -93,6 +106,8 @@ export async function postResponses(request, {fetch: injectedFetch, apiKey, dead
   } catch {
     if (response && !reader) cancel = cancelOnce(response.body);
     cancel();
+    const kind = timedOut ? 'deadline_or_network' : failure;
+    notify(onFailure, kind, kind === 'upstream_http' ? response.status : undefined);
     return SAFE_UNAVAILABLE;
   } finally {
     clearTimeout(timer);

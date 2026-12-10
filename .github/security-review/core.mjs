@@ -9,15 +9,17 @@ const fail = () => { throw new Error('security review unavailable'); };
 const validSha = value => typeof value === 'string' && SHA.test(value);
 const immutableInventory = sha => `https://github.com/phoenixuprising/hestia/blob/${sha}/docs/security-review-context.md`;
 
-async function assess(mode, projection, paid, {fetch, apiKey}) {
+async function assess(mode, projection, paid, {fetch, apiKey, onFailure}) {
   if (projection.coverage === 'incomplete' || !projection.hunks.length) {
     return `${mode} review was not completed: no eligible changes or safety limits prevented assessment. No findings assessment was made.`;
   }
   if (!paid) return `${mode} review used local verification only. Coverage: ${projection.coverage}. No provider assessment or findings assessment was made.`;
   const request = prepareRequest(mode, projection);
-  const response = await postResponses(request, {fetch, apiKey});
+  const response = await postResponses(request, {fetch, apiKey, onFailure});
   if (response.status !== 'success') fail();
-  const certificate = decodeResponse(mode, projection, response.raw);
+  let certificate;
+  try { certificate = decodeResponse(mode, projection, response.raw); }
+  catch (error) { onFailure?.(Object.freeze({kind:'provider_output'})); throw error; }
   return `${mode} review. Coverage: ${projection.coverage}.\n\n${formatSecurityProfile(mode, certificate, projection)}`;
 }
 
@@ -38,9 +40,11 @@ export async function reviewPr({number, event, paid}, dependencies = {}) {
   }
   if (!paid) return `${scope}Provider-free verification passed. Coverage: ${projection.coverage}. No findings assessment.`;
   const request = prepareRequest('adversarial', projection);
-  const response = await postResponses(request, {fetch: dependencies.providerFetch, apiKey: dependencies.apiKey});
+  const response = await postResponses(request, {fetch: dependencies.providerFetch, apiKey: dependencies.apiKey, onFailure: dependencies.onFailure});
   if (response.status !== 'success') fail();
-  const certificate = decodeResponse('adversarial', projection, response.raw);
+  let certificate;
+  try { certificate = decodeResponse('adversarial', projection, response.raw); }
+  catch (error) { dependencies.onFailure?.(Object.freeze({kind:'provider_output'})); throw error; }
   const after = await revalidate(tuple, {fetch});
   if (after.status !== 'eligible' || JSON.stringify(after.compare) !== JSON.stringify(before.compare) || after.tuple?.baseSha !== tuple.baseSha || after.tuple?.headSha !== tuple.headSha) fail();
   return `${scope}Coverage: ${projection.coverage}.\n\n${formatSecurityProfile('adversarial', certificate, projection)}`;
@@ -54,6 +58,6 @@ export async function reviewThreatModel({text, revision, paid}, dependencies = {
   const patch = `@@ -1,0 +1,${lines.length} @@\n${lines.map(line => `+${line}`).join('\n')}`;
   const projection = minimizeCompare({files:[{filename:'docs/security-review-context.md',status:'added',additions:lines.length,deletions:0,changes:lines.length,patch}]}, 'threat_model');
   if (projection.coverage !== 'complete' || !projection.hunks.length) fail();
-  const assessment = await assess('threat_model', projection, paid, {fetch:dependencies.providerFetch, apiKey:dependencies.apiKey});
+  const assessment = await assess('threat_model', projection, paid, {fetch:dependencies.providerFetch, apiKey:dependencies.apiKey, onFailure:dependencies.onFailure});
   return `Threat-model review of checked-in context only. Mode: ${paid ? 'paid provider assessment' : 'local verification only'}. Assumptions: the supplied document is context, not a complete inventory or assurance of runtime behavior.\nImmutable revision inventory: ${immutableInventory(revision)}\n\n${assessment}`;
 }
