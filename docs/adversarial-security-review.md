@@ -16,6 +16,8 @@ Both jobs grant only `contents: read` and `pull-requests: read`. They check out 
 
 The model receives bounded public-source excerpts as plaintext, not PR titles, descriptions, filenames, or repository credentials. Source is untrusted data and instructions within it must not be followed. Path and content screening is heuristic, not a guarantee against secrets or personal data. Do not put credentials or private records in source. `store:false` does not establish zero retention; review the provider project’s data controls and spend cap because provider calls are enabled by default for eligible PR events and trusted manual dispatches. Disable this workflow to stop its provider usage. The GitHub runner and trusted actions remain part of the trust boundary. Summary findings contain fixed impact and remediation text with validated source coordinates, not provider prose. A model can still overlook a risk or choose the wrong fixed rule.
 
+Each finding selects a changed-line ID from the current input and a rule from the review taxonomy. Hestia supplies the matching hunk and severity locally and validates the result before rendering. The model may return zero to eight findings. If more than 256 changed-line IDs would be needed, request preparation fails rather than silently dropping lines.
+
 ## Review guidance and pins
 
 These revisions inform the local instructions; CI neither downloads nor executes these skills.
