@@ -13,14 +13,15 @@ const makeLimitProjection = () => {
 
 test('request exposes only the approved minimized projection and immutable pass-specific schema', () => {
   const projection = make();
-  for (const pass of ['security','privacy']) {
+  for (const pass of ['security','privacy','adversarial','threat_model','accessibility']) {
     const request = prepareRequest(pass,projection);
     assert.deepEqual(Object.keys(JSON.parse(request.input)).sort(),['coverage','hunks']);
     assert.deepEqual(JSON.parse(request.input),{coverage:projection.coverage,hunks:projection.hunks.map(h=>({hunkId:h.hunkId,pathClass:h.pathClass,lines:h.lines}))});
     assert.ok(Object.isFrozen(request));
     assert.ok(Object.isFrozen(request.input));
     assert.ok(Object.isFrozen(request.text.format.schema));
-    assert.equal(request.model,'gpt-5.4-mini-2026-03-17');
+    assert.equal(request.model,pass==='accessibility'?'gpt-6.1-terra':'gpt-6.2-sol');
+    assert.deepEqual(request.reasoning,{effort:'low'});
     assert.equal(request.store,false);
     assert.equal(request.truncation,'disabled');
     assert.equal(request.background,false);
@@ -102,7 +103,7 @@ test('rejects echoed inputs, forged anchors, malformed transport structures and 
 
 test('prepares and decodes an isolated accessibility findings-only pass with bounded projection',()=>{
  const projection=make(),request=prepareRequest('accessibility',projection),schema=request.text.format.schema;
- assert.deepEqual(JSON.parse(request.input),{coverage:projection.coverage,hunks:projection.hunks.map(h=>({hunkId:h.hunkId,pathClass:h.pathClass,lines:h.lines}))});assert.equal(request.model,'gpt-5.4-mini-2026-03-17');assert.equal(request.store,false);assert.equal(request.max_output_tokens,800);assert.match(request.instructions,/WCAG 2\.2 AA/);assert.match(request.instructions,/inert/);assert.match(request.instructions,/Do not claim full WCAG compliance/);assert.deepEqual(schema.properties.findings.items.properties.ruleId.enum,Object.keys(ACCESSIBILITY_TAXONOMY.rules));assert.notDeepEqual(schema.properties.findings.items.properties.ruleId.enum,prepareRequest('security',projection).text.format.schema.properties.findings.items.properties.ruleId.enum);
+ assert.deepEqual(JSON.parse(request.input),{coverage:projection.coverage,hunks:projection.hunks.map(h=>({hunkId:h.hunkId,pathClass:h.pathClass,lines:h.lines}))});assert.equal(request.model,'gpt-6.1-terra');assert.equal(request.store,false);assert.equal(request.max_output_tokens,800);assert.match(request.instructions,/WCAG 2\.2 AA/);assert.match(request.instructions,/inert/);assert.match(request.instructions,/Do not claim full WCAG compliance/);assert.deepEqual(schema.properties.findings.items.properties.ruleId.enum,Object.keys(ACCESSIBILITY_TAXONOMY.rules));assert.notDeepEqual(schema.properties.findings.items.properties.ruleId.enum,prepareRequest('security',projection).text.format.schema.properties.findings.items.properties.ruleId.enum);
  const finding={hunkId:'h1',lineId:'l1_2',ruleId:'accessible_name',severity:'high'};const certificate=decodeResponse('accessibility',projection,envelope(findingsOnly([finding])));assert.match(formatReview(projection,null,null,certificate),/Accessibility:/);assert.throws(()=>prepareRequest('accessibility',makeLimitProjection()),{message:'review input rejected'});
  for(const raw of [envelope(findingsOnly([{...finding,ruleId:'authorization'}])),envelope(findingsOnly([{...finding,lineId:'l1_999'}]))])assert.throws(()=>decodeResponse('accessibility',projection,raw),{message:'provider response rejected'});
  assert.throws(()=>prepareRequest('accessibility',{coverage:'complete',hunks:projection.hunks.map(h=>({...h,lines:h.lines.map(l=>({...l,text:'injected'}))}))}),{message:'review input rejected'});
