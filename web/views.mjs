@@ -479,14 +479,14 @@ export function renderSettingsContent(appearance, account) {
       <section class="panel detail-panel"><h2>Appearance</h2>
         <p class="quiet" id="appearance-scope">Saved only in this browser, including before sign-in. Documentation follows your device instead.</p>
         <div class="form-stack">
-          <div class="setting-control"><label class="field"><span>Mode</span><select data-setting="appearance" aria-describedby="appearance-scope appearance-status">
+          <div class="setting-control"><label class="field"><span>Mode</span><span class="setting-select"><select data-setting="appearance" aria-describedby="appearance-scope appearance-status">
             ${[["light", "Light"], ["dark", "Dark"], ["system", "System — follow your device"]].map(([value, label]) =>
               `<option value="${value}"${value === appearance.preference ? " selected" : ""}>${label}</option>`).join("")}
-          </select></label>
+          </select>${icon("chevron", 16)}</span></label>
           <p class="quiet setting-status" id="appearance-status" role="status"></p></div>
-          <div class="setting-control"><label class="field"><span>Palette</span><select data-setting="palette" aria-describedby="appearance-scope palette-status">
+          <div class="setting-control"><label class="field"><span>Palette</span><span class="setting-select"><select data-setting="palette" aria-describedby="appearance-scope palette-status">
             ${palettes.map(value => `<option value="${esc(value)}"${value === appearance.palette ? " selected" : ""}>${esc(value[0].toUpperCase() + value.slice(1))}</option>`).join("")}
-          </select></label>
+          </select>${icon("chevron", 16)}</span></label>
           <p class="quiet setting-status" id="palette-status" role="status"></p></div>
         </div>
       </section>

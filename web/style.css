@@ -352,6 +352,13 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 .field input[readonly] { background: var(--surface-soft); }
 .field textarea { resize: vertical; }
 .field select { padding-right: 33px; }
+.setting-select { position: relative; display: block; min-width: 0; }
+.setting-select select { appearance: none; padding-inline-end: 38px; }
+.setting-select > svg { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+@media (forced-colors: active) {
+  .setting-select select { appearance: auto; padding-inline-end: 10px; }
+  .setting-select > svg { display: none; }
+}
 .form-error { color: var(--danger); font-size: .875rem; margin: 4px 0 0; }
 .toast { position: fixed; bottom: 17px; right: 17px; max-width: min(94vw, 390px); z-index: 50; color: var(--toast-ink); background: var(--toast-bg); border-radius: 10px; padding: 10px 15px; box-shadow: 0 4px 20px #14261b30; font-size: .875rem; }
 .toast-error { background: var(--danger-fill); color: #f3f1ea; }
