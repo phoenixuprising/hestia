@@ -9,6 +9,7 @@ services:
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
       HESTIA_STORAGE_KEY_FILE: /run/secrets/hestia_storage_key
+      ERROR_REPORTING_DSN: ${ERROR_REPORTING_DSN:-}
     secrets:
       - hestia_storage_key
     ports:

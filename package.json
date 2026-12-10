@@ -9,7 +9,7 @@
   "scripts": {
     "start": "bundle exec puma -C config/puma.rb",
     "seed": "bin/seed",
-    "test": "npm run build && node --test",
+    "test": "npm run build && node --test && bundle exec ruby tests/error_reporter_test.rb",
     "build": "vite build",
     "build:demo": "vite build --mode demo",
     "storybook": "storybook dev --host 127.0.0.1 --no-open",
