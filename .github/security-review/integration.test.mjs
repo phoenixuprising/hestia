@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { reviewPr, reviewThreatModel } from './core.mjs';
 
 const baseSha='a'.repeat(40), headSha='b'.repeat(40), owner='contributor', repo='fork';
-const event={pull_request:{number:7,base:{ref:'main',sha:baseSha,repo:{id:1472606882,name:'hestia',full_name:'phoenixuprising/hestia',owner:{login:'phoenixuprising'},private:false,visibility:'public'}},head:{sha:headSha,repo:{id:9,name:repo,full_name:`${owner}/${repo}`,owner:{login:owner},private:false,visibility:'public'}}}};
+const event={pull_request:{number:7,user:{id:249516},base:{ref:'main',sha:baseSha,repo:{id:1472606882,name:'hestia',full_name:'phoenixuprising/hestia',owner:{login:'phoenixuprising'},private:false,visibility:'public'}},head:{sha:headSha,repo:{id:9,name:repo,full_name:`${owner}/${repo}`,owner:{login:owner},private:false,visibility:'public'}}}};
 const base=event.pull_request.base.repo, head=event.pull_request.head.repo;
-const pr={state:'open',number:7,base:{repo:base,ref:'main',sha:baseSha},head:{repo:head,sha:headSha}};
+const pr={state:'open',number:7,user:{id:249516},base:{repo:base,ref:'main',sha:baseSha},head:{repo:head,sha:headSha}};
 const compare={status:'ahead',base_commit:{sha:baseSha},merge_base_commit:{sha:baseSha},ahead_by:1,behind_by:0,total_commits:1,commits:[{sha:headSha}],files:[{filename:'app/services/access.mjs',status:'modified',additions:1,deletions:0,changes:1,patch:'@@ -4,0 +5,1 @@\n+Check authorization at the resource boundary.'}]};
 const finding={findings:[{hunkId:'h1',lineId:'l1_1',ruleId:'authorization',severity:'high'}]};
 const providerResponse=(value=finding,status=200)=>{const response=new Response(JSON.stringify({object:'response',status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:JSON.stringify(value)}]}]}),{status,headers:{'content-type':'application/json'}});Object.defineProperty(response,'url',{value:'https://api.openai.com/v1/responses'});return response};
-function githubFetch({staleAfterCompare=false}={}){const calls=[];let compareCalls=0;const fetch=async(url,options)=>{calls.push({url,options});assert.equal(options.headers.Authorization,undefined);const body=url.endsWith('/pulls/7')?(staleAfterCompare&&compareCalls>0?{...pr,head:{...pr.head,sha:'c'.repeat(40)}}:pr):url===`https://api.github.com/repos/${owner}/${repo}`?head:url===`https://api.github.com/repos/phoenixuprising/hestia`?base:url.includes('/compare/')?(compareCalls++,compare):(()=>{throw Error(`unexpected GitHub URL ${url}`)})();const response=new Response(JSON.stringify(body),{headers:{'content-type':'application/json'}});Object.defineProperty(response,'url',{value:url});return response};fetch.calls=calls;return fetch}
+function githubFetch({staleAfterCompare=false,publicPr=pr}={}){const calls=[];let compareCalls=0;const fetch=async(url,options)=>{calls.push({url,options});assert.equal(options.headers.Authorization,undefined);const body=url.endsWith('/pulls/7')?(staleAfterCompare&&compareCalls>0?{...publicPr,head:{...publicPr.head,sha:'c'.repeat(40)}}:publicPr):url===`https://api.github.com/repos/${owner}/${repo}`?head:url===`https://api.github.com/repos/phoenixuprising/hestia`?base:url.includes('/compare/')?(compareCalls++,compare):(()=>{throw Error(`unexpected GitHub URL ${url}`)})();const response=new Response(JSON.stringify(body),{headers:{'content-type':'application/json'}});Object.defineProperty(response,'url',{value:url});return response};fetch.calls=calls;return fetch}
 
 test('reviewPr performs real public revalidation and returns only fixed finding metadata',async()=>{
  const github=githubFetch(), providerCalls=[];
@@ -27,6 +27,23 @@ test('reviewPr rejects a stale final GitHub response and free mode never calls p
  assert.equal(github.calls.filter(({url})=>url.endsWith('/pulls/7')).length,2);
  let called=false;const free=await reviewPr({number:7,event,paid:false},{fetch:githubFetch(),providerFetch:async()=>{called=true;throw Error('unexpected provider')}});
  assert.match(free,/Provider-free verification passed/);assert.equal(called,false);
+});
+
+test('reviewPr rejects missing or wrong author before GitHub or provider calls',async()=>{for(const user of [undefined,{id:1}]){const supplied=structuredClone(event);if(user===undefined)delete supplied.pull_request.user;else supplied.pull_request.user=user;let githubCalls=0,providerCalls=0;await assert.rejects(reviewPr({number:7,event:supplied,paid:true},{fetch:async()=>{githubCalls++;throw Error('unexpected GitHub call')},providerFetch:async()=>{providerCalls++;return providerResponse()},apiKey:'synthetic-provider-key'}),/security review unavailable/);assert.equal(githubCalls,0);assert.equal(providerCalls,0)}});
+
+test('manual reviewPr reviews an owner-authored PR and stops at lookup for other authors',async()=>{
+ let providerCalls=0;
+ const provider={apiKey:'synthetic-provider-key',providerFetch:async()=>{providerCalls++;return providerResponse()}};
+ const request={number:7,paid:true};
+ const result=await reviewPr(request,{...provider,fetch:githubFetch()});
+ assert.match(result,/new line 5/);
+ assert.equal(providerCalls,1);
+ for(const user of [undefined,{id:1}]) {
+  const fetch=githubFetch({publicPr:{...pr,user}});
+  await assert.rejects(reviewPr(request,{...provider,fetch}),/public_pr_validation_failed/);
+  assert.equal(fetch.calls.length,1);
+  assert.equal(providerCalls,1);
+ }
 });
 
 test('reviewThreatModel validates line anchors and suppresses source; rejects invalid anchors/provider responses; free mode avoids provider',async()=>{

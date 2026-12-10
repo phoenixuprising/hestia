@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   verify:
-    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.base.ref == 'main')
+    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.user.id == 249516 && github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -44,7 +44,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'main' && vars.HESTIA_PR_AI_REVIEW_ENABLED != 'false' || github.event_name == 'workflow_dispatch' && inputs.paid_smoke == true)
+    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'pull_request_target' && github.event.pull_request.user.id == 249516 && github.event.pull_request.base.ref == 'main' && vars.HESTIA_PR_AI_REVIEW_ENABLED != 'false' || github.event_name == 'workflow_dispatch' && inputs.paid_smoke == true)
     runs-on: ubuntu-24.04
     environment: hestia-pr-ai-review
     timeout-minutes: 5

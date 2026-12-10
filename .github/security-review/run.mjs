@@ -58,7 +58,7 @@ async function main() {
   let mode;
   let number;
   if (eventName === 'pull_request_target') {
-    requireValue(['opened', 'synchronize', 'reopened', 'ready_for_review'].includes(event.action) && event.pull_request?.base?.ref === 'main');
+    requireValue(['opened', 'synchronize', 'reopened', 'ready_for_review'].includes(event.action) && event.pull_request?.user?.id === 249516 && event.pull_request?.base?.ref === 'main');
     requireValue(Number.isSafeInteger(event.pull_request?.number) && event.pull_request.number > 0 && event.pull_request.number <= 2147483647);
     mode = 'pr';
     number = event.pull_request.number;

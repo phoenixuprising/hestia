@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia'
+    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request_target' && github.event.pull_request.user.id == 249516)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -36,7 +36,7 @@ jobs:
         run: node .github/security-review/run.mjs --verify
   paid-review:
     needs: verify
-    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia'
+    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request_target' && github.event.pull_request.user.id == 249516)
     runs-on: ubuntu-24.04
     environment: hestia-pr-ai-review
     timeout-minutes: 5
