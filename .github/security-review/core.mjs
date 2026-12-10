@@ -36,11 +36,15 @@ export async function reviewPr({number, event, paid}, dependencies = {}) {
     if (supplied?.pull_request?.number !== number || supplied?.pull_request?.user?.id !== 249516) fail();
     return normalizeEvent(supplied);
   });
-  const before = await stage(dependencies.onFailure, 'github_initial', async () => {
-    const result = await revalidate(tuple, {fetch});
-    if (result.status !== 'eligible' || result.tuple?.baseSha !== tuple.baseSha || result.tuple?.headSha !== tuple.headSha) fail();
-    return result;
-  });
+  async function snapshot(kind) {
+    let detail;
+    return stage(value => dependencies.onFailure?.({...value,...detail}), kind, async () => {
+      const result = await revalidate(tuple, {fetch, onFailure: value => { detail = value; }});
+      if (result.status !== 'eligible' || result.tuple?.baseSha !== tuple.baseSha || result.tuple?.headSha !== tuple.headSha) fail();
+      return result;
+    });
+  }
+  const before = await snapshot('github_initial');
   const projection = await stage(dependencies.onFailure, 'projection_preparation', () => minimizeCompare(before.compare, 'adversarial'));
   const scope = `PR ${tuple.number}: base \`${tuple.baseSha}\`, head \`${tuple.headSha}\`.\n\n`;
   if (projection.coverage === 'incomplete' || !projection.hunks.length) {
@@ -54,7 +58,7 @@ export async function reviewPr({number, event, paid}, dependencies = {}) {
   let certificate;
   try { certificate = decodeResponse('adversarial', projection, response.raw); }
   catch (error) { dependencies.onFailure?.(Object.freeze({kind:'provider_output'})); throw error; }
-  const after = await stage(dependencies.onFailure, 'github_final', () => revalidate(tuple, {fetch}));
+  const after = await snapshot('github_final');
   if (after.status !== 'eligible' || JSON.stringify(after.compare) !== JSON.stringify(before.compare) || after.tuple?.baseSha !== tuple.baseSha || after.tuple?.headSha !== tuple.headSha) {
     dependencies.onFailure?.(Object.freeze({kind:'github_stale'}));
     fail();

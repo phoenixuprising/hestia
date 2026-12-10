@@ -25,7 +25,13 @@ function safeFailure(value) {
   if (!value || typeof value !== 'object') return;
   if (value.kind === 'upstream_http') {
     if (Number.isInteger(value.status) && value.status >= 400 && value.status <= 599) diagnostic = DIAGNOSTICS.upstream_http.replace('{status}', String(value.status));
-  } else if (typeof value.kind === 'string' && Object.hasOwn(DIAGNOSTICS, value.kind)) diagnostic = DIAGNOSTICS[value.kind];
+  } else if (typeof value.kind === 'string' && Object.hasOwn(DIAGNOSTICS, value.kind)) {
+    diagnostic = DIAGNOSTICS[value.kind];
+    if (!['github_initial','github_final'].includes(value.kind) || !['pull','repository','compare'].includes(value.endpoint)) return;
+    if (!['http','rate_limited','network','timeout','response_metadata','response_body','pr_identity','revision_mismatch','visibility','repository_identity','compare_contract','file_metadata'].includes(value.reason)) return;
+    diagnostic += ` Endpoint: ${value.endpoint}; reason: ${value.reason}.`;
+    if (['http','rate_limited'].includes(value.reason) && Number.isInteger(value.status) && value.status >= 100 && value.status <= 599) diagnostic += ` HTTP ${value.status}.`;
+  }
 }
 const MAX_EVENT_BYTES = 256 * 1024;
 const MAX_CONTEXT_BYTES = 8192;
