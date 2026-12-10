@@ -15,8 +15,20 @@ test("settings content combines browser preferences and an inline profile form",
   assert.match(html, /data-setting="palette"/);
   assert.match(html, /value="coastal" selected/);
   assert.match(html, /id="palette-status" role="status"/);
+  assert.match(html, /including before sign-in\. Documentation follows your device/);
+  assert.match(html, /name="name"[^>]*required/);
+  assert.match(html, /<span>Display name<\/span><input name="name" aria-describedby="profile-name-hint"/);
+  assert.match(html, /id="profile-name-hint">Shown to fellow circle members<\/p>/);
+  assert.match(html, /<span>Username<\/span><input class="readonly-field" aria-describedby="profile-username-hint" value="rowan" readonly>/);
+  assert.match(html, /id="profile-username-hint">Read-only<\/p>/);
   assert.match(html, /data-form="profile"/);
   assert.doesNotMatch(html, /encryption-key|name="password"/);
+});
+
+test("demo settings omit profile editing copy and form when account is null", () => {
+  const html = renderSettingsContent(appearance, null);
+  assert.match(html, /User Settings/);
+  assert.doesNotMatch(html, /edit(?:ing)? (?:your )?(?:identity|profile)|profile form|data-form="profile"/i);
 });
 
 test("settings requires authentication and offers a back path without a circle", () => {

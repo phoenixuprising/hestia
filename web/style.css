@@ -299,9 +299,15 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .related-row .utility-icon { width: 28px; height: 28px; border-radius: 7px; }
 .privacy-stack { max-width: 760px; display: grid; gap: 13px; }
 .privacy-stack p { color: var(--muted); }
-.settings-panels { display: grid; gap: 14px; max-width: 620px; }
-.settings-panels [role="status"]:empty { margin: 0; }
-.settings-panels .form-stack { gap: 10px; }
+.settings-panels { display: grid; gap: 16px; max-width: 620px; }
+.settings-panels .form-stack { gap: 12px; }
+.setting-control { display: grid; gap: 4px; }
+.setting-status:empty { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.setting-status:not(:empty) { margin: 0; }
+.field-hint { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.field input.readonly-field { border-style: dashed; }
+.account-card.settings-account-card .settings-panels > section { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.account-card.settings-account-card .settings-panels > section + section { padding-top: 16px; border-top: 1px solid var(--line); }
 
 .directory-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .utility-card { padding: 17px; display: flex; flex-direction: column; gap: 8px; }
