@@ -204,7 +204,7 @@ function scheduleRow(state, item) {
 }
 
 function overview(state) {
-  const { circle, account } = state;
+  const { circle } = state;
   const today = circleToday(state);
   const needs = circle.records.filter(record => record.availability.needsHelp).slice(0, 4);
   const seen = new Set();
@@ -213,28 +213,23 @@ function overview(state) {
     seen.add(item.record.id);
     return true;
   }).slice(0, 3);
-  const firstName = account.name.trim().split(/\s+/)[0];
-  return `<section class="hero">
-    <div class="hero-content">
-      <h1>Welcome, ${esc(firstName)}.</h1>
-      <p>Find a way to help or ask your<br class="hero-break"> circle for support.</p>
-      <a class="btn btn-cream" href="${workspaceHref(state.circle.id, "board")}">${icon("board", 17)} Explore the aid board</a>
+  const lead = needs[0];
+  const remaining = needs.slice(1);
+  const scheduleSection = `<section class="overview-schedule" aria-labelledby="coming-heading">
+    <div class="section-heading"><h2 id="coming-heading">Coming up</h2></div>
+    <div class="panel coming-panel">
+      ${coming.length ? `<ol class="schedule-list">${coming.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">No upcoming activities are scheduled.</p>'}
+      <a class="panel-link" href="${workspaceHref(circle.id, "calendar")}">View calendar</a>
     </div>
-  </section>
+  </section>`;
+  const needsSection = `<section class="needs overview-lead" aria-labelledby="needs-heading">
+    <div class="section-heading"><h2 id="needs-heading">Needs a hand</h2><a class="text-link" href="${workspaceHref(circle.id, "board")}">Aid board</a></div>
+    ${lead ? cardGrid(state, [lead]) : empty("hand", "No open requests.", "Ask for support or offer help by starting an activity.", `<button class="btn btn-outline" data-action="new">${icon("plus", 17)} New activity</button>`)}
+  </section>`;
+  return `<header class="overview-heading"><h1>${esc(circle.name)}</h1><p>A place to ask, offer, and show up for one another.</p></header>
   <div class="overview-grid">
-    <section class="needs" aria-labelledby="needs-heading">
-      <div class="section-heading"><h2 id="needs-heading">Needs a hand</h2><a class="text-link" href="${workspaceHref(state.circle.id, "board")}">View all activities</a></div>
-      ${needs.length ? cardGrid(state, needs) : empty("hand", "Everything is covered for now.", "Ask for support or offer help by starting an activity.", `<button class="btn btn-outline" data-action="new">${icon("plus", 17)} New activity</button>`)}
-    </section>
-    <aside class="overview-side">
-      <section aria-labelledby="coming-heading">
-        <div class="section-heading"><h2 id="coming-heading">Coming up</h2>${icon("calendar", 21)}</div>
-        <div class="panel coming-panel">
-          ${coming.length ? `<ol class="schedule-list">${coming.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Scheduled activities will appear here.</p>'}
-          <a class="panel-link" href="${workspaceHref(state.circle.id, "calendar")}">View calendar</a>
-        </div>
-      </section>
-    </aside>
+    ${!lead && coming.length ? scheduleSection + needsSection : needsSection + scheduleSection}
+    ${remaining.length ? `<section class="needs overview-more" aria-labelledby="more-heading"><div class="section-heading"><h2 id="more-heading">More ways to help</h2></div>${cardGrid(state, remaining)}</section>` : ""}
   </div>`;
 }
 
