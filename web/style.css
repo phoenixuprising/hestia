@@ -227,6 +227,7 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .heading-copy .utility-icon { width: 56px; height: 56px; border-radius: 15px; }
 .page-heading p { margin-top: 8px; color: var(--muted); }
 #user-settings-heading { width: fit-content; }
+#user-settings-heading:focus { outline: none; }
 .filters, .filter-fields, .segmented { display: flex; align-items: center; gap: 9px; }
 .filters { justify-content: space-between; flex-wrap: wrap; gap: 13px; margin-bottom: 17px; }
 .segmented { padding: 4px; gap: 2px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-soft); }
@@ -299,9 +300,15 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .related-row .utility-icon { width: 28px; height: 28px; border-radius: 7px; }
 .privacy-stack { max-width: 760px; display: grid; gap: 13px; }
 .privacy-stack p { color: var(--muted); }
-.settings-panels { display: grid; gap: 14px; max-width: 620px; }
-.settings-panels [role="status"]:empty { margin: 0; }
-.settings-panels .form-stack { gap: 10px; }
+.settings-panels { display: grid; gap: 16px; max-width: 620px; }
+.settings-panels .form-stack { gap: 12px; }
+.setting-control { display: grid; gap: 4px; }
+.setting-status:empty { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.setting-status:not(:empty) { margin: 0; }
+.field-hint { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.field input.readonly-field { border-style: dashed; }
+.account-card.settings-account-card .settings-panels > section { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.account-card.settings-account-card .settings-panels > section + section { padding-top: 16px; border-top: 1px solid var(--line); }
 
 .directory-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .utility-card { padding: 17px; display: flex; flex-direction: column; gap: 8px; }
@@ -345,6 +352,13 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 .field input[readonly] { background: var(--surface-soft); }
 .field textarea { resize: vertical; }
 .field select { padding-right: 33px; }
+.setting-select { position: relative; display: block; min-width: 0; }
+.setting-select select { appearance: none; padding-inline-end: 38px; }
+.setting-select > svg { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+@media (forced-colors: active) {
+  .setting-select select { appearance: auto; padding-inline-end: 10px; }
+  .setting-select > svg { display: none; }
+}
 .form-error { color: var(--danger); font-size: .875rem; margin: 4px 0 0; }
 .toast { position: fixed; bottom: 17px; right: 17px; max-width: min(94vw, 390px); z-index: 50; color: var(--toast-ink); background: var(--toast-bg); border-radius: 10px; padding: 10px 15px; box-shadow: 0 4px 20px #14261b30; font-size: .875rem; }
 .toast-error { background: var(--danger-fill); color: #f3f1ea; }

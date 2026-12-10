@@ -473,27 +473,27 @@ export function renderSettingsContent(appearance, account) {
   const palettes = appearance.palettes;
   return `<div class="page-heading"><div>
     <h1 id="user-settings-heading" tabindex="-1">User Settings</h1>
-    <p>Manage your appearance and profile.</p>
+
   </div></div>
     <div class="settings-panels">
       <section class="panel detail-panel"><h2>Appearance</h2>
         <p class="quiet" id="appearance-scope">Saved only in this browser, including before sign-in. Documentation follows your device instead.</p>
         <div class="form-stack">
-          <label class="field"><span>Mode</span><select data-setting="appearance" aria-describedby="appearance-scope appearance-status">
+          <div class="setting-control"><label class="field"><span>Mode</span><span class="setting-select"><select data-setting="appearance" aria-describedby="appearance-scope appearance-status">
             ${[["light", "Light"], ["dark", "Dark"], ["system", "System — follow your device"]].map(([value, label]) =>
               `<option value="${value}"${value === appearance.preference ? " selected" : ""}>${label}</option>`).join("")}
-          </select></label>
-          <p class="quiet" id="appearance-status" role="status"></p>
-          <label class="field"><span>Palette</span><select data-setting="palette" aria-describedby="appearance-scope palette-status">
+          </select>${icon("chevron", 16)}</span></label>
+          <p class="quiet setting-status" id="appearance-status" role="status"></p></div>
+          <div class="setting-control"><label class="field"><span>Palette</span><span class="setting-select"><select data-setting="palette" aria-describedby="appearance-scope palette-status">
             ${palettes.map(value => `<option value="${esc(value)}"${value === appearance.palette ? " selected" : ""}>${esc(value[0].toUpperCase() + value.slice(1))}</option>`).join("")}
-          </select></label>
-          <p class="quiet" id="palette-status" role="status"></p>
+          </select>${icon("chevron", 16)}</span></label>
+          <p class="quiet setting-status" id="palette-status" role="status"></p></div>
         </div>
       </section>
       ${account ? `<section class="panel detail-panel"><h2>Edit profile</h2>
         <form data-form="profile" class="form-stack">
-          <label class="field"><span>Display name</span><input name="name" value="${esc(account.name)}" maxlength="60" autocomplete="nickname" required></label>
-          <label class="field"><span>Username</span><input value="${esc(account.handle)}" readonly></label>
+          <label class="field"><span>Display name</span><input name="name" aria-describedby="profile-name-hint" value="${esc(account.name)}" maxlength="60" autocomplete="nickname" required></label><p class="quiet field-hint" id="profile-name-hint">Shown to fellow circle members</p>
+          <label class="field"><span>Username</span><input class="readonly-field" aria-describedby="profile-username-hint" value="${esc(account.handle)}" readonly></label><p class="quiet field-hint" id="profile-username-hint">Read-only</p>
           <p class="form-error" role="alert" hidden></p>
           <div><button class="btn btn-primary" type="submit">Save profile</button></div>
         </form>
@@ -536,7 +536,7 @@ export function renderPublic({ page, listings, next, loading, error }, signedIn)
 }
 
 export function renderAccount(state, appearance) {
-  if (state.account && state.route.page === "user-settings") return `<div class="account-shell">${brand()}<main class="account-card panel" id="main" tabindex="-1"><a class="text-link" href="${pageHref({ page: "overview" })}">Back to circles</a>${renderSettingsContent(appearance, state.account)}</main></div>`;
+  if (state.account && state.route.page === "user-settings") return `<div class="account-shell">${brand()}<main class="account-card settings-account-card panel" id="main" tabindex="-1"><a class="text-link" href="${pageHref({ page: "overview" })}">Back to circles</a>${renderSettingsContent(appearance, state.account)}</main></div>`;
   if (state.account) return `<div class="account-shell">${brand()}<main class="account-card panel" id="main">
     <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
     <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
