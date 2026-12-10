@@ -49,17 +49,14 @@ async function main() {
 
   let mode;
   let number;
-  let enabled = false;
   if (eventName === 'pull_request_target') {
     requireValue(['opened', 'synchronize', 'reopened', 'ready_for_review'].includes(event.action) && event.pull_request?.base?.ref === 'main');
     requireValue(Number.isSafeInteger(event.pull_request?.number) && event.pull_request.number > 0 && event.pull_request.number <= 2147483647);
     mode = 'pr';
     number = event.pull_request.number;
-    enabled = env.HESTIA_ADVERSARIAL_REVIEW_ENABLED === 'true';
   } else {
     mode = event.inputs?.mode;
     requireValue(mode === 'pr' || mode === 'threat-model');
-    enabled = event.inputs?.paid_smoke === 'true';
     const rawNumber = event.inputs?.pr_number;
     if (mode === 'pr') {
       requireValue(typeof rawNumber === 'string' && /^(?:[1-9]\d*)$/.test(rawNumber));
@@ -68,7 +65,6 @@ async function main() {
     } else requireValue(rawNumber === undefined || rawNumber === '');
   }
 
-  requireValue(!paid || enabled);
   const provider = paid ? {providerFetch: fetch, apiKey: env.OPENAI_API_KEY} : {};
   const body = mode === 'pr'
     ? await reviewPr({number, event: eventName === 'pull_request_target' ? event : undefined, paid}, {fetch, ...provider})

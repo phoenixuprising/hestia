@@ -14,11 +14,6 @@ on:
         description: Public PR number (required only for PR mode)
         required: false
         type: string
-      paid_smoke:
-        description: Explicitly authorize one paid dispatch
-        required: true
-        default: false
-        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -41,7 +36,7 @@ jobs:
         run: node .github/security-review/run.mjs --verify
   paid-review:
     needs: verify
-    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'pull_request_target' && vars.HESTIA_ADVERSARIAL_REVIEW_ENABLED == 'true' || github.event_name == 'workflow_dispatch' && inputs.paid_smoke == true)
+    if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia'
     runs-on: ubuntu-24.04
     environment: hestia-pr-ai-review
     timeout-minutes: 5
@@ -53,8 +48,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Run explicitly enabled advisory review
+      - name: Run advisory review
         run: node .github/security-review/run.mjs --review
         env:
           OPENAI_API_KEY: ${{ secrets.HESTIA_CODEX_KEY }}
-          HESTIA_ADVERSARIAL_REVIEW_ENABLED: ${{ vars.HESTIA_ADVERSARIAL_REVIEW_ENABLED }}
