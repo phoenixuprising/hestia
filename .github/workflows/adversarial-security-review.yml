@@ -16,6 +16,7 @@ on:
         type: string
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: adversarial-security-review-${{ github.event.pull_request.number || inputs.pr_number || 'threat-model' }}
   cancel-in-progress: true
@@ -34,6 +35,8 @@ jobs:
           node-version: 24
       - name: Provider-free verification
         run: node .github/security-review/run.mjs --verify
+        env:
+          GH_REVIEW_READ_TOKEN: ${{ (github.event_name == 'pull_request_target' || inputs.mode == 'pr') && github.token || '' }}
   ai-review:
     name: ai review
     needs: verify
@@ -53,3 +56,4 @@ jobs:
         run: node .github/security-review/run.mjs --review
         env:
           OPENAI_API_KEY: ${{ secrets.HESTIA_CODEX_KEY }}
+          GH_REVIEW_READ_TOKEN: ${{ (github.event_name == 'pull_request_target' || inputs.mode == 'pr') && github.token || '' }}

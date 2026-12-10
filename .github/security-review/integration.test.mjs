@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewPr, reviewThreatModel } from './core.mjs';
+import { createGitHubReadFetch } from './github-read.mjs';
 
 const baseSha='a'.repeat(40), headSha='b'.repeat(40), owner='contributor', repo='fork';
 const event={pull_request:{number:7,user:{id:249516},base:{ref:'main',sha:baseSha,repo:{id:1472606882,name:'hestia',full_name:'phoenixuprising/hestia',owner:{login:'phoenixuprising'},private:false,visibility:'public'}},head:{sha:headSha,repo:{id:9,name:repo,full_name:`${owner}/${repo}`,owner:{login:owner},private:false,visibility:'public'}}}};
@@ -17,6 +18,25 @@ test('reviewPr performs real public revalidation and returns only fixed finding 
  assert.match(result,/high/);assert.match(result,/Check authorization/);assert.match(result,/app\/services\/access\.mjs/);assert.match(result,/new line 5/);
  assert.doesNotMatch(result,/Check authorization at the resource boundary|synthetic-provider-key/);
  assert.equal(providerCalls.length,1);assert.ok(github.calls.length>=3);assert.ok(github.calls.every(({options})=>!options.headers.Authorization));
+});
+
+test('manual PR discovery and both revision checks use only the GitHub credential; model call uses only the provider credential',async()=>{
+ const github=githubFetch(), urls=[];
+ const fetch=createGitHubReadFetch('synthetic-github-read',async(url,options)=>{
+  urls.push(url);
+  assert.equal(options.headers.get('authorization'),'Bearer synthetic-github-read');
+  return github(url,options);
+ });
+ let reviews=0;
+ await reviewPr({number:7,paid:true},{fetch,apiKey:'synthetic-provider-key',providerFetch:async(url,options)=>{
+  reviews++;
+  assert.equal(new Headers(options.headers).get('authorization'),'Bearer synthetic-provider-key');
+  assert.ok(!options.body.includes('synthetic-github-read'));
+  return providerResponse();
+ }});
+ assert.equal(urls.filter(url=>url.includes('/compare/')).length,2);
+ assert.equal(urls.filter(url=>url.endsWith('/pulls/7')).length,3);
+ assert.equal(reviews,1);
 });
 
 test('reviewPr reports distinct fixed diagnostics for initial GitHub failure and stale final validation',async()=>{
