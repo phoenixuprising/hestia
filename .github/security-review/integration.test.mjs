@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { reviewPr, reviewThreatModel } from './core.mjs';
+
+const baseSha='a'.repeat(40), headSha='b'.repeat(40), owner='contributor', repo='fork';
+const event={pull_request:{number:7,base:{ref:'main',sha:baseSha,repo:{id:1472606882,name:'hestia',full_name:'phoenixuprising/hestia',owner:{login:'phoenixuprising'},private:false,visibility:'public'}},head:{sha:headSha,repo:{id:9,name:repo,full_name:`${owner}/${repo}`,owner:{login:owner},private:false,visibility:'public'}}}};
+const base=event.pull_request.base.repo, head=event.pull_request.head.repo;
+const pr={state:'open',number:7,base:{repo:base,ref:'main',sha:baseSha},head:{repo:head,sha:headSha}};
+const compare={status:'ahead',base_commit:{sha:baseSha},merge_base_commit:{sha:baseSha},ahead_by:1,behind_by:0,total_commits:1,commits:[{sha:headSha}],files:[{filename:'app/services/access.mjs',status:'modified',additions:1,deletions:0,changes:1,patch:'@@ -4,0 +5,1 @@\n+Check authorization at the resource boundary.'}]};
+const finding={findings:[{hunkId:'h1',lineId:'l1_1',ruleId:'authorization',severity:'high'}]};
+const providerResponse=(value=finding,status=200)=>{const response=new Response(JSON.stringify({object:'response',status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:JSON.stringify(value)}]}]}),{status,headers:{'content-type':'application/json'}});Object.defineProperty(response,'url',{value:'https://api.openai.com/v1/responses'});return response};
+function githubFetch({staleAfterCompare=false}={}){const calls=[];let compareCalls=0;const fetch=async(url,options)=>{calls.push({url,options});assert.equal(options.headers.Authorization,undefined);const body=url.endsWith('/pulls/7')?(staleAfterCompare&&compareCalls>0?{...pr,head:{...pr.head,sha:'c'.repeat(40)}}:pr):url===`https://api.github.com/repos/${owner}/${repo}`?head:url===`https://api.github.com/repos/phoenixuprising/hestia`?base:url.includes('/compare/')?(compareCalls++,compare):(()=>{throw Error(`unexpected GitHub URL ${url}`)})();const response=new Response(JSON.stringify(body),{headers:{'content-type':'application/json'}});Object.defineProperty(response,'url',{value:url});return response};fetch.calls=calls;return fetch}
+
+test('reviewPr performs real public revalidation and returns only fixed finding metadata',async()=>{
+ const github=githubFetch(), providerCalls=[];
+ const result=await reviewPr({number:7,event,paid:true},{fetch:github,providerFetch:async(url,options)=>{providerCalls.push({url,options});return providerResponse()},apiKey:'synthetic-provider-key'});
+ assert.match(result,/high/);assert.match(result,/Check authorization/);assert.match(result,/app\/services\/access\.mjs/);assert.match(result,/new line 5/);
+ assert.doesNotMatch(result,/Check authorization at the resource boundary|synthetic-provider-key/);
+ assert.equal(providerCalls.length,1);assert.ok(github.calls.length>=3);assert.ok(github.calls.every(({options})=>!options.headers.Authorization));
+});
+
+test('reviewPr rejects a stale final GitHub response and free mode never calls provider',async()=>{
+ const github=githubFetch({staleAfterCompare:true});
+ let paidCalls=0;
+ await assert.rejects(reviewPr({number:7,event,paid:true},{fetch:github,providerFetch:async()=>{paidCalls++;return providerResponse()},apiKey:'synthetic-provider-key'}),/github_validation_failed/);
+ assert.equal(paidCalls,1);
+ assert.equal(github.calls.filter(({url})=>url.endsWith('/pulls/7')).length,2);
+ let called=false;const free=await reviewPr({number:7,event,paid:false},{fetch:githubFetch(),providerFetch:async()=>{called=true;throw Error('unexpected provider')}});
+ assert.match(free,/Provider-free verification passed/);assert.equal(called,false);
+});
+
+test('reviewThreatModel validates line anchors and suppresses source; rejects invalid anchors/provider responses; free mode avoids provider',async()=>{
+ const text='Recheck permission for each resource.\nKeep private fields out of public responses.';
+ const result=await reviewThreatModel({text,revision:baseSha,paid:true},{providerFetch:async()=>providerResponse(),apiKey:'synthetic-provider-key'});
+ assert.match(result,/high/);assert.match(result,/docs\/security-review-context\.md/);assert.match(result,/new line 1/);
+ assert.doesNotMatch(result,/Recheck permission for each resource|Keep private fields|synthetic-provider-key/);
+ const invalidAnchor=()=>providerResponse({findings:[{...finding.findings[0],lineId:'l1_99'}]});
+ await assert.rejects(reviewThreatModel({text,revision:baseSha,paid:true},{providerFetch:invalidAnchor,apiKey:'synthetic-provider-key'}),/provider response rejected/);
+ await assert.rejects(reviewThreatModel({text,revision:baseSha,paid:true},{providerFetch:async()=>providerResponse({},500),apiKey:'synthetic-provider-key'}),/security review unavailable/);
+ let called=false;const free=await reviewThreatModel({text,revision:baseSha,paid:false},{providerFetch:async()=>{called=true;throw Error('unexpected provider')}});
+ assert.match(free,/local verification only/);assert.equal(called,false);
+});

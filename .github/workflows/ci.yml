@@ -29,6 +29,8 @@ jobs:
       - run: npm test -- --test-concurrency=1
         env:
           TEST_DB_ADAPTER: sqlite3
+      - name: Test security review offline
+        run: node --test .github/pr-review/*.test.mjs .github/security-review/*.test.mjs
       - run: npm run build:demo
       - run: npm ci --prefix spikes/opaque-auth
       - run: npm test --prefix spikes/opaque-auth
