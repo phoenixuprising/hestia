@@ -184,6 +184,14 @@ try {
     assert.equal(await evaluate('document.activeElement.matches("[data-setting=appearance]")'), true, "Tab from settings heading did not reach the appearance control");
     assert.equal(await evaluate('getComputedStyle(document.activeElement).outlineStyle !== "none" && document.activeElement.matches(":focus-visible")'), true, "Appearance control lacks visible keyboard focus");
     await evaluate('document.querySelector("#user-settings-heading").focus()');
+    if (await evaluate('Boolean(document.querySelector("form[data-form=profile] [name=name]"))')) {
+      await evaluate('document.querySelector("form[data-form=profile] [name=name]").focus()');
+      await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      assert.equal(await evaluate('document.activeElement.matches("button[type=submit]") && document.activeElement.textContent.trim() === "Save profile"'), true, "Tab from display name did not reach Save profile directly");
+      assert.equal(await evaluate('document.querySelector(".username-display dd").matches(":focus")'), false, "Static username entered the keyboard tab order");
+      await screenshot("user-settings-profile");
+    }
   };
   const assertGuest = async () => {
     await wait("loginForm");

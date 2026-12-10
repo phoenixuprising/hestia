@@ -493,7 +493,7 @@ export function renderSettingsContent(appearance, account) {
       ${account ? `<section class="panel detail-panel"><h2>Edit profile</h2>
         <form data-form="profile" class="form-stack">
           <label class="field"><span>Display name</span><input name="name" aria-describedby="profile-name-hint" value="${esc(account.name)}" maxlength="60" autocomplete="nickname" required></label><p class="quiet field-hint" id="profile-name-hint">Shown to fellow circle members</p>
-          <label class="field"><span>Username</span><input class="readonly-field" aria-describedby="profile-username-hint" value="${esc(account.handle)}" readonly></label><p class="quiet field-hint" id="profile-username-hint">Read-only</p>
+          <dl class="username-display"><dt>Username</dt><dd>${esc(account.handle)} <span class="quiet">Read-only</span></dd></dl>
           <p class="form-error" role="alert" hidden></p>
           <div><button class="btn btn-primary" type="submit">Save profile</button></div>
         </form>

@@ -306,7 +306,10 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .setting-status:empty { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .setting-status:not(:empty) { margin: 0; }
 .field-hint { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
-.field input.readonly-field { border-style: dashed; }
+.username-display { margin: 0; display: grid; gap: 4px; }
+.username-display dt { font-size: .9rem; font-weight: 650; }
+.username-display dd { min-width: 0; margin: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); overflow-wrap: anywhere; }
+.username-display .quiet { margin-left: 8px; font-size: .8rem; }
 .account-card.settings-account-card .settings-panels > section { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .account-card.settings-account-card .settings-panels > section + section { padding-top: 16px; border-top: 1px solid var(--line); }
 
