@@ -4,6 +4,14 @@ import {dirname, resolve} from 'node:path';
 import {reviewPr, reviewThreatModel} from './core.mjs';
 
 const FAILURE = 'Security review unavailable. No assessment was produced.\n';
+let diagnostic = 'review_unavailable';
+const DIAGNOSTICS = Object.freeze({credential_or_request:'Provider credentials or request configuration are unavailable.',deadline_or_network:'Provider request timed out or network transport failed.',upstream_http:'Provider rejected the request (HTTP {status}).',response_shape:'Provider transport response was invalid.',provider_output:'Provider output was rejected by local validation.'});
+function safeFailure(value) {
+  if (!value || typeof value !== 'object') return;
+  if (value.kind === 'upstream_http') {
+    if (Number.isInteger(value.status) && value.status >= 400 && value.status <= 599) diagnostic = DIAGNOSTICS.upstream_http.replace('{status}', String(value.status));
+  } else if (typeof value.kind === 'string' && Object.hasOwn(DIAGNOSTICS, value.kind)) diagnostic = DIAGNOSTICS[value.kind];
+}
 const MAX_EVENT_BYTES = 256 * 1024;
 const MAX_CONTEXT_BYTES = 8192;
 const ROOT = 'phoenixuprising/hestia';
@@ -65,7 +73,7 @@ async function main() {
     } else requireValue(rawNumber === undefined || rawNumber === '');
   }
 
-  const provider = paid ? {providerFetch: fetch, apiKey: env.OPENAI_API_KEY} : {};
+  const provider = paid ? {providerFetch: fetch, apiKey: env.OPENAI_API_KEY, onFailure: safeFailure} : {};
   const body = mode === 'pr'
     ? await reviewPr({number, event: eventName === 'pull_request_target' ? event : undefined, paid}, {fetch, ...provider})
     : await reviewThreatModel({text: await boundedText(resolve(here, '../../docs/security-review-context.md'), MAX_CONTEXT_BYTES), revision: env.GITHUB_WORKFLOW_SHA, paid}, provider);
@@ -78,7 +86,9 @@ try {
   else process.stdout.write(summary);
 } catch {
   try {
-    if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, FAILURE, {encoding: 'utf8'});
+    const safeDiagnostic = `Diagnostic: ${diagnostic}\n`;
+    process.stderr.write(safeDiagnostic);
+    if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${FAILURE}${safeDiagnostic}`, {encoding: 'utf8'});
     else process.stdout.write(FAILURE);
   } catch {}
   process.exitCode = 1;

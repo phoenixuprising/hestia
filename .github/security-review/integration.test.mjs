@@ -35,8 +35,11 @@ test('reviewThreatModel validates line anchors and suppresses source; rejects in
  assert.match(result,/high/);assert.match(result,/docs\/security-review-context\.md/);assert.match(result,/new line 1/);
  assert.doesNotMatch(result,/Recheck permission for each resource|Keep private fields|synthetic-provider-key/);
  const invalidAnchor=()=>providerResponse({findings:[{...finding.findings[0],lineId:'l1_99'}]});
- await assert.rejects(reviewThreatModel({text,revision:baseSha,paid:true},{providerFetch:invalidAnchor,apiKey:'synthetic-provider-key'}),/provider response rejected/);
- await assert.rejects(reviewThreatModel({text,revision:baseSha,paid:true},{providerFetch:async()=>providerResponse({},500),apiKey:'synthetic-provider-key'}),/security review unavailable/);
+ const diagnostics=[];
+ const options={apiKey:'synthetic-provider-key',onFailure:value=>diagnostics.push(value)};
+ await assert.rejects(reviewThreatModel({text,revision:baseSha,paid:true},{...options,providerFetch:invalidAnchor}),/provider response rejected/);
+ await assert.rejects(reviewThreatModel({text,revision:baseSha,paid:true},{...options,providerFetch:async()=>providerResponse({},500)}),/security review unavailable/);
+ assert.deepEqual(diagnostics,[{kind:'provider_output'},{kind:'upstream_http',status:500}]);
  let called=false;const free=await reviewThreatModel({text,revision:baseSha,paid:false},{providerFetch:async()=>{called=true;throw Error('unexpected provider')}});
  assert.match(free,/local verification only/);assert.equal(called,false);
 });

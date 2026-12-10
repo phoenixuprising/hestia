@@ -34,4 +34,9 @@ The CI adaptation omits tool use, history, caller tracing, interactive questions
    gh workflow run adversarial-security-review.yml -R phoenixuprising/hestia --ref main -f mode=threat-model
    ```
 
-   Substitute the PR number without angle brackets. Inspect the run summaries for revision, scope, and either findings or an explicit no-findings result. Record the run links and any limitations. Manual dispatch invokes provider review and may incur charges; it requires the environment secret already configured for `main`. The hosted runs have not yet been verified; local tests use mocked network responses. Disable this workflow to stop automatic and manually dispatched provider usage; the existing PR review workflow remains unchanged.
+   Substitute the PR number without angle brackets. Inspect the run summaries for revision, scope, and either findings or an explicit no-findings result. Record the run links and any limitations. Manual dispatch invokes provider review and may incur charges; it requires the environment secret already configured for `main`. Successful hosted provider execution has not yet been verified; local tests use mocked network responses. Disable this workflow to stop automatic and manually dispatched provider usage; the existing PR review workflow remains unchanged.
+
+## Troubleshooting
+
+- **Startup failure:** Open the run’s **Annotations** section. Both the [adversarial review](https://github.com/phoenixuprising/hestia/actions/runs/48496582716) and the [existing advisory review](https://github.com/phoenixuprising/hestia/actions/runs/48496580493) were blocked before any job started because [GitHub restricts `pull_request_target` on public repositories by default](https://gh.io/securely-using-pull_request_target#default-policy-for-pull_request_target). A `startup_failure` has no job logs. This workflow does not change repository policy.
+- **Failure after a job starts:** See the step summary or the runner’s stderr. The review reports only fixed failure categories, with a numeric HTTP status for provider rejections. It never logs response bodies, exception messages, headers, or source content.
