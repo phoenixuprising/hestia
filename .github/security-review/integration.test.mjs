@@ -43,6 +43,12 @@ test('reviewPr distinguishes rate limiting, HTTP refusal, and invalid compare me
  }
 });
 
+test('reviewPr retains the specific decoder rejection without a second generic diagnostic',async()=>{
+ const diagnostics=[];
+ await assert.rejects(reviewPr({number:7,event,paid:true},{fetch:githubFetch(),providerFetch:async()=>providerResponse({findings:[{...finding.findings[0],lineId:'l1_999'}]}),apiKey:'synthetic-provider-key',onFailure:value=>diagnostics.push(value)}),/provider response rejected/);
+ assert.deepEqual(diagnostics,[{kind:'provider_output',reason:'findings_validation'}]);
+});
+
 test('reviewPr rejects a stale final GitHub response and free mode never calls provider',async()=>{
  const github=githubFetch({staleAfterCompare:true});
  let paidCalls=0;
@@ -80,7 +86,7 @@ test('reviewThreatModel validates line anchors and suppresses source; rejects in
  const options={apiKey:'synthetic-provider-key',onFailure:value=>diagnostics.push(value)};
  await assert.rejects(reviewThreatModel({text,revision:baseSha,paid:true},{...options,providerFetch:invalidAnchor}),/provider response rejected/);
  await assert.rejects(reviewThreatModel({text,revision:baseSha,paid:true},{...options,providerFetch:async()=>providerResponse({},500)}),/security review unavailable/);
- assert.deepEqual(diagnostics,[{kind:'provider_output'},{kind:'upstream_http',status:500}]);
+ assert.deepEqual(diagnostics,[{kind:'provider_output',reason:'findings_validation'},{kind:'upstream_http',status:500}]);
  let called=false;const free=await reviewThreatModel({text,revision:baseSha,paid:false},{providerFetch:async()=>{called=true;throw Error('unexpected provider')}});
  assert.match(free,/local verification only/);assert.equal(called,false);
 });

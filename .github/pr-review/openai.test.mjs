@@ -22,6 +22,7 @@ test('request exposes only the approved minimized projection and immutable pass-
     assert.ok(Object.isFrozen(request.text.format.schema));
     assert.equal(request.model,pass==='accessibility'?'gpt-6.1-terra':'gpt-6.2-sol');
     assert.deepEqual(request.reasoning,{effort:'low'});
+    assert.equal(request.max_output_tokens,{security:800,privacy:800,accessibility:800,adversarial:3200,threat_model:3200}[pass]);
     assert.equal(request.store,false);
     assert.equal(request.truncation,'disabled');
     assert.equal(request.background,false);
@@ -99,6 +100,17 @@ test('rejects echoed inputs, forged anchors, malformed transport structures and 
     assert.throws(()=>decodeResponse('security',invalid,envelope(valid)),e=>e.message==='provider response rejected');
   }
   assert.throws(()=>decodeResponse('unknown',projection,envelope(valid)),e=>e.message==='provider response rejected');
+});
+
+test('reports only fixed decoder failure categories and ignores untrusted provider reason text',()=>{
+ const projection=make(), diagnostics=[];
+ const reject=(raw)=>assert.throws(()=>decodeResponse('security',projection,raw,category=>diagnostics.push(category)),{message:'provider response rejected'});
+ reject(JSON.stringify({object:'response',status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output:[]}));
+ reject(JSON.stringify({object:'response',status:'incomplete',incomplete_details:{reason:'secret-provider-reason'},output:[]}));
+ reject(JSON.stringify({object:'response',status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'refusal',refusal:'private'}]}]}));
+ reject('malformed');
+ reject(envelope(findingsOnly([{hunkId:'h1',lineId:'l1_999',ruleId:'authorization',severity:'high'}])));
+ assert.deepEqual(diagnostics,['incomplete_output_token_budget','incomplete_other','refusal','envelope','findings_validation']);
 });
 
 test('prepares and decodes an isolated accessibility findings-only pass with bounded projection',()=>{

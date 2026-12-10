@@ -38,7 +38,7 @@ function approvedProjection(pass, projection){
 }
 export function prepareRequest(pass, projection) {
   const user = approvedProjection(pass, projection);
-  return deepFreeze({model:MODELS[pass],reasoning:{effort:'low'},store:false,truncation:'disabled',max_output_tokens:800,background:false,
+  return deepFreeze({model:MODELS[pass],reasoning:{effort:'low'},store:false,truncation:'disabled',max_output_tokens:['adversarial','threat_model'].includes(pass)?3200:800,background:false,
     instructions:GUIDANCE[pass],input:user,
     text:{format:{type:'json_schema',name:`hestia_${pass}_v1`,strict:true,schema:schemas[pass]}}});
 }
@@ -48,27 +48,32 @@ function reasoningItem(item){
   const validText=(part,type)=>record(part)&&Object.keys(part).every(key=>['type','text'].includes(key))&&Object.keys(part).sort().join(',')==='text,type'&&part.type===type&&typeof part.text==='string';
   return item.summary.every(part=>validText(part,'summary_text')) && (item.content===undefined||Array.isArray(item.content)&&item.content.every(part=>validText(part,'reasoning_text')));
 }
-function decode(pass, projection, raw) {
+function decode(pass, projection, raw, onFailure) {
+  const reject = category => { try { onFailure?.(category); } finally { rejectResponse(); } };
   const validate = pass === 'security' ? validateSecurity : pass === 'privacy' ? validatePrivacy : pass === 'accessibility' ? validateAccessibility : ['adversarial','threat_model'].includes(pass) ? (body,p)=>validateSecurityProfile(pass,body,p) : null;
-  if (!validate) rejectResponse();
-  try { approvedProjection(pass, projection); } catch { rejectResponse(); }
-  if (typeof raw !== 'string' || Buffer.byteLength(raw,'utf8') > RAW_LIMIT) rejectResponse();
+  if (!validate) reject('envelope');
+  try { approvedProjection(pass, projection); } catch { reject('envelope'); }
+  if (typeof raw !== 'string' || Buffer.byteLength(raw,'utf8') > RAW_LIMIT) reject('envelope');
   let response;
-  try { response=JSON.parse(raw); } catch { rejectResponse(); }
-  if (!record(response) || response.object!=='response' || response.status!=='completed' || Object.hasOwn(response,'error') && response.error !== null || Object.hasOwn(response,'incomplete_details') && response.incomplete_details !== null || !Array.isArray(response.output)) rejectResponse();
+  try { response=JSON.parse(raw); } catch { reject('envelope'); }
+  if (record(response) && response.object === 'response' && response.status === 'incomplete') {
+    reject(response.incomplete_details?.reason === 'max_output_tokens' ? 'incomplete_output_token_budget' : 'incomplete_other');
+  }
+  if (!record(response) || response.object!=='response' || response.status!=='completed' || Object.hasOwn(response,'error') && response.error !== null || Object.hasOwn(response,'incomplete_details') && response.incomplete_details !== null || !Array.isArray(response.output)) reject('envelope');
   let message=null, reasoning=0;
   for (const item of response.output) {
-    if (!record(item) || typeof item.type!=='string') rejectResponse();
-    if (item.type==='reasoning') { if (++reasoning>1 || !reasoningItem(item)) rejectResponse(); continue; }
+    if (!record(item) || typeof item.type!=='string') reject('output_item');
+    if (item.type==='reasoning') { if (++reasoning>1 || !reasoningItem(item)) reject('output_item'); continue; }
     if (item.type==='message' && message===null) { message=item; continue; }
-    rejectResponse();
+    reject('output_item');
   }
-  if (!message || message.role!=='assistant' || message.status!=='completed' || !Array.isArray(message.content) || message.content.length!==1) rejectResponse();
+  if (!message || message.role!=='assistant' || message.status!=='completed' || !Array.isArray(message.content) || message.content.length!==1) reject('message_content');
   const block=message.content[0];
-  if (!record(block) || block.type!=='output_text' || typeof block.text!=='string' || Buffer.byteLength(block.text,'utf8')>OUTPUT_LIMIT || block.annotations!==undefined && (!Array.isArray(block.annotations)||block.annotations.length)) rejectResponse();
+  if (block?.type === 'refusal') reject('refusal');
+  if (!record(block) || block.type!=='output_text' || typeof block.text!=='string' || Buffer.byteLength(block.text,'utf8')>OUTPUT_LIMIT || block.annotations!==undefined && (!Array.isArray(block.annotations)||block.annotations.length)) reject('message_content');
   let body;
-  try { body=JSON.parse(block.text); } catch { rejectResponse(); }
-  if (!record(body) || Object.keys(body).join(',')!=='findings' || !Array.isArray(body.findings)) rejectResponse();
-  try { return validate({findings:body.findings},projection); } catch { rejectResponse(); }
+  try { body=JSON.parse(block.text); } catch { reject('invalid_output_json'); }
+  if (!record(body) || Object.keys(body).join(',')!=='findings' || !Array.isArray(body.findings)) reject('findings_shape');
+  try { return validate({findings:body.findings},projection); } catch { reject('findings_validation'); }
 }
-export function decodeResponse(pass, projection, boundedRawJson) { return decode(pass,projection,boundedRawJson); }
+export function decodeResponse(pass, projection, boundedRawJson, onFailure) { return decode(pass,projection,boundedRawJson,onFailure); }
