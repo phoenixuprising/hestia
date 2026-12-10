@@ -34,7 +34,8 @@ jobs:
           node-version: 24
       - name: Provider-free verification
         run: node .github/security-review/run.mjs --verify
-  paid-review:
+  ai-review:
+    name: ai review
     needs: verify
     if: github.repository == 'phoenixuprising/hestia' && github.repository_id == '1472606882' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event.repository.visibility == 'public' && github.event.repository.id == 1472606882 && github.event.repository.full_name == 'phoenixuprising/hestia' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request_target' && github.event.pull_request.user.id == 249516)
     runs-on: ubuntu-24.04
