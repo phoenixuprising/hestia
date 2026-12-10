@@ -1,0 +1,37 @@
+services:
+  glitchtip:
+    image: glitchtip/glitchtip:7.0.1
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      DATABASE_URL: postgres://glitchtip:${GLITCHTIP_DB_PASSWORD:?Set a hex-only GLITCHTIP_DB_PASSWORD}@postgres:5432/glitchtip
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?Set GLITCHTIP_SECRET_KEY externally}
+      PORT: "8000"
+      SERVER_ROLE: all_in_one
+      VALKEY_URL: ""
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_OPERATOR_URL:-http://localhost:8001}
+      ENABLE_USER_REGISTRATION: "false"
+      ENABLE_SOCIAL_APPS_USER_REGISTRATION: "false"
+      GLITCHTIP_EVENT_RETENTION_DAYS: ${GLITCHTIP_EVENT_RETENTION_DAYS:-14}
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - glitchtip-uploads:/code/uploads
+    security_opt:
+      - no-new-privileges:true
+  postgres:
+    image: postgres:18.3-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: ${GLITCHTIP_DB_PASSWORD:?Set a hex-only GLITCHTIP_DB_PASSWORD}
+    command: ["postgres", "-c", "max_locks_per_transaction=512"]
+    volumes:
+      - glitchtip-postgres:/var/lib/postgresql
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  glitchtip-postgres:
+  glitchtip-uploads:

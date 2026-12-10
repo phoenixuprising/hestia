@@ -115,6 +115,10 @@ The script-free documentation pages follow the OS preference, not the app's save
 
 Default Docker Compose stores SQLite in the persistent `circle-data` volume. PostgreSQL deployments can use the standalone [Compose example](compose.postgresql.yaml) or an existing database service. See [Database deployment and maintenance](docs/database.md) for secret-file setup, storage, migrations, backups/restores, and the supported offline export/import procedure for switching backends. Changing `DB_ADAPTER` alone does not transfer data. `DATABASE_URL` is deliberately unsupported so it cannot override the selected backend.
 
+### Optional private error reporting
+
+Error reporting is off unless `ERROR_REPORTING_DSN` is supplied. See [error reporting setup](docs/error-reporting.md) for the opt-in GlitchTip overlay and two-step account/project setup. Keep all secrets in your deployment environment, never in this repository.
+
 ## Load sample data
 
 After completing setup, run the seed command from the project directory with your username.

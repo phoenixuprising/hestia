@@ -10,3 +10,4 @@
 - **Need**. An item requested for one meal occurrence or for selected recurring slots.
 - **Contribution**. An offer to bring food or supplies to a meal, optionally toward a need.
 - **Public schedule**. The separately published copy of a distro’s name, dates, times, and locations.
+- **Error reporting**. An optional external integration that sends allowlisted operational error metadata, never exception messages or request content.
