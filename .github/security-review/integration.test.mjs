@@ -22,10 +22,25 @@ test('reviewPr performs real public revalidation and returns only fixed finding 
 test('reviewPr reports distinct fixed diagnostics for initial GitHub failure and stale final validation',async()=>{
  const initial=[];
  await assert.rejects(reviewPr({number:7,event,paid:false},{fetch:async()=>{throw Error('private exception text')},onFailure:value=>initial.push(value)}));
- assert.deepEqual(initial,[{kind:'github_initial'}]);
+ assert.deepEqual(initial,[{kind:'github_initial',endpoint:'pull',reason:'network'}]);
  const final=[];
  await assert.rejects(reviewPr({number:7,event,paid:true},{fetch:githubFetch({staleAfterCompare:true}),providerFetch:async()=>providerResponse(),apiKey:'synthetic-provider-key',onFailure:value=>final.push(value)}));
- assert.deepEqual(final,[{kind:'github_final'}]);
+ assert.deepEqual(final,[{kind:'github_final',endpoint:'pull',reason:'revision_mismatch'}]);
+});
+
+test('reviewPr distinguishes rate limiting, HTTP refusal, and invalid compare metadata without exposing response text',async()=>{
+ for(const [status,remaining,reason] of [[403,'0','rate_limited'],[403,'8','http'],[429,null,'rate_limited'],[200,null,'compare_contract']]) {
+  const github=githubFetch(), diagnostics=[];
+  const fetch=async(url,options)=>{
+   if(!url.includes('/compare/'))return github(url,options);
+   const headers=new Headers({'content-type':'application/json'});
+   if(remaining!==null)headers.set('x-ratelimit-remaining',remaining);
+   const response=new Response(JSON.stringify({message:'private text'}),{status,headers});
+   Object.defineProperty(response,'url',{value:url});return response;
+  };
+  await assert.rejects(reviewPr({number:7,event,paid:false},{fetch,onFailure:value=>diagnostics.push(value)}),/github_validation_failed/);
+  assert.deepEqual(diagnostics,[{kind:'github_initial',endpoint:'compare',reason,...(status===200?{}:{status})}]);
+ }
 });
 
 test('reviewPr rejects a stale final GitHub response and free mode never calls provider',async()=>{
