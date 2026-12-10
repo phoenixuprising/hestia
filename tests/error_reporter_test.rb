@@ -5,6 +5,7 @@ require "tmpdir"
 require "fileutils"
 
 TEST_SANDBOX = Dir.mktmpdir("hestia-error-reporter-test")
+ENV["DB_ADAPTER"] = "sqlite3"
 ENV["DB_PATH"] = File.join(TEST_SANDBOX, "test.sqlite")
 ENV["PLUGIN_DIR"] = File.join(TEST_SANDBOX, "plugins")
 ENV["APP_ORIGIN"] = "http://localhost:8080"
