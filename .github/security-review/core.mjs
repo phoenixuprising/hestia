@@ -27,8 +27,8 @@ export async function reviewPr({number, event, paid}, dependencies = {}) {
   const fetch = dependencies.fetch;
   if (!Number.isSafeInteger(number) || number < 1 || number > 2147483647 || typeof fetch !== 'function' || typeof paid !== 'boolean') fail();
   let supplied = event;
-  if (supplied === undefined) supplied = await fetchPublicPrEvent(number, {fetch});
-  if (supplied?.pull_request?.number !== number) fail();
+  if (supplied === undefined) supplied = await fetchPublicPrEvent(number, {fetch, expectedAuthorId:249516});
+  if (supplied?.pull_request?.number !== number || supplied?.pull_request?.user?.id !== 249516) fail();
   const tuple = normalizeEvent(supplied);
   const before = await revalidate(tuple, {fetch});
   if (before.status !== 'eligible' || before.tuple?.baseSha !== tuple.baseSha || before.tuple?.headSha !== tuple.headSha) fail();

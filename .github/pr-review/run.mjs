@@ -25,7 +25,7 @@ function allowedRepository(event) {
 }
 function allowedPullRequest(env, event) {
   return trustedEnvironment(env) && env.GITHUB_EVENT_NAME === 'pull_request_target' && allowedRepository(event) &&
-    event.pull_request?.base?.ref === 'main' && ACTIONS.has(event.action);
+    event.pull_request?.user?.id === 249516 && event.pull_request?.base?.ref === 'main' && ACTIONS.has(event.action);
 }
 function dispatchNumber(value) {
   if (typeof value !== 'string' || !/^[1-9][0-9]*$/.test(value) || Number(value) > 2147483647) throw new Error('input');
@@ -67,6 +67,7 @@ export async function run(args, {fs, env, fetch: fetchImpl}) {
       const report=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
       const expected=dispatch?dispatchNumber(event.inputs.pr_number):event.pull_request.number;
       if(report?.tuple?.number!==expected)throw new Error('input');
+      if(dispatch)await fetchPublicPrEvent(expected,{fetch:fetchImpl,expectedAuthorId:249516});
       const {publishReview}=await import('./publisher.mjs');
       const result=await publishReview(report,{fetch:fetchImpl,token:env.GH_REVIEW_TOKEN});
       const summary=result.status==='published'?'Review published.':result.status==='already_published'?'Review already published for this revision.':'Review unavailable; no comment was published.';
@@ -78,7 +79,7 @@ export async function run(args, {fs, env, fetch: fetchImpl}) {
       const number = dispatchNumber(event.inputs?.pr_number);
       paidSmoke = dispatchPaid(event.inputs?.paid_smoke);
       if (mode === '--review' && (!paidSmoke || env.ENABLE_PR_AI_REVIEW !== 'true')) throw new Error('input');
-      event = await fetchPublicPrEvent(number, {fetch:fetchImpl});
+      event = await fetchPublicPrEvent(number, {fetch:fetchImpl,expectedAuthorId:249516});
       normalizeEvent(event);
     } else if (!allowedPullRequest(env, event)) throw new Error('input');
     if (mode === '--review' && (dispatch ? !paidSmoke : env.ENABLE_PR_AI_REVIEW !== 'true')) throw new Error('input');
