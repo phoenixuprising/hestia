@@ -19,6 +19,15 @@ test('reviewPr performs real public revalidation and returns only fixed finding 
  assert.equal(providerCalls.length,1);assert.ok(github.calls.length>=3);assert.ok(github.calls.every(({options})=>!options.headers.Authorization));
 });
 
+test('reviewPr reports distinct fixed diagnostics for initial GitHub failure and stale final validation',async()=>{
+ const initial=[];
+ await assert.rejects(reviewPr({number:7,event,paid:false},{fetch:async()=>{throw Error('private exception text')},onFailure:value=>initial.push(value)}));
+ assert.deepEqual(initial,[{kind:'github_initial'}]);
+ const final=[];
+ await assert.rejects(reviewPr({number:7,event,paid:true},{fetch:githubFetch({staleAfterCompare:true}),providerFetch:async()=>providerResponse(),apiKey:'synthetic-provider-key',onFailure:value=>final.push(value)}));
+ assert.deepEqual(final,[{kind:'github_final'}]);
+});
+
 test('reviewPr rejects a stale final GitHub response and free mode never calls provider',async()=>{
  const github=githubFetch({staleAfterCompare:true});
  let paidCalls=0;

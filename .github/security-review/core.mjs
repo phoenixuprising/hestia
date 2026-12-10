@@ -8,6 +8,10 @@ const SHA = /^[a-f0-9]{40}$/;
 const fail = () => { throw new Error('security review unavailable'); };
 const validSha = value => typeof value === 'string' && SHA.test(value);
 const immutableInventory = sha => `https://github.com/phoenixuprising/hestia/blob/${sha}/docs/security-review-context.md`;
+async function stage(onFailure, kind, operation) {
+  try { return await operation(); }
+  catch (error) { onFailure?.(Object.freeze({kind})); throw error; }
+}
 
 async function assess(mode, projection, paid, {fetch, apiKey, onFailure}) {
   if (projection.coverage === 'incomplete' || !projection.hunks.length) {
@@ -27,26 +31,34 @@ export async function reviewPr({number, event, paid}, dependencies = {}) {
   const fetch = dependencies.fetch;
   if (!Number.isSafeInteger(number) || number < 1 || number > 2147483647 || typeof fetch !== 'function' || typeof paid !== 'boolean') fail();
   let supplied = event;
-  if (supplied === undefined) supplied = await fetchPublicPrEvent(number, {fetch, expectedAuthorId:249516});
-  if (supplied?.pull_request?.number !== number || supplied?.pull_request?.user?.id !== 249516) fail();
-  const tuple = normalizeEvent(supplied);
-  const before = await revalidate(tuple, {fetch});
-  if (before.status !== 'eligible' || before.tuple?.baseSha !== tuple.baseSha || before.tuple?.headSha !== tuple.headSha) fail();
-  const projection = minimizeCompare(before.compare, 'adversarial');
+  if (supplied === undefined) supplied = await stage(dependencies.onFailure, 'pr_lookup', () => fetchPublicPrEvent(number, {fetch, expectedAuthorId:249516}));
+  const tuple = await stage(dependencies.onFailure, 'pr_validation', () => {
+    if (supplied?.pull_request?.number !== number || supplied?.pull_request?.user?.id !== 249516) fail();
+    return normalizeEvent(supplied);
+  });
+  const before = await stage(dependencies.onFailure, 'github_initial', async () => {
+    const result = await revalidate(tuple, {fetch});
+    if (result.status !== 'eligible' || result.tuple?.baseSha !== tuple.baseSha || result.tuple?.headSha !== tuple.headSha) fail();
+    return result;
+  });
+  const projection = await stage(dependencies.onFailure, 'projection_preparation', () => minimizeCompare(before.compare, 'adversarial'));
   const scope = `PR ${tuple.number}: base \`${tuple.baseSha}\`, head \`${tuple.headSha}\`.\n\n`;
   if (projection.coverage === 'incomplete' || !projection.hunks.length) {
     const reason = projection.omissions.limit_exceeded ? 'a safety limit was exceeded' : 'no eligible changes';
     return `${scope}No findings assessment: ${reason}.`;
   }
   if (!paid) return `${scope}Provider-free verification passed. Coverage: ${projection.coverage}. No findings assessment.`;
-  const request = prepareRequest('adversarial', projection);
+  const request = await stage(dependencies.onFailure, 'request_preparation', () => prepareRequest('adversarial', projection));
   const response = await postResponses(request, {fetch: dependencies.providerFetch, apiKey: dependencies.apiKey, onFailure: dependencies.onFailure});
   if (response.status !== 'success') fail();
   let certificate;
   try { certificate = decodeResponse('adversarial', projection, response.raw); }
   catch (error) { dependencies.onFailure?.(Object.freeze({kind:'provider_output'})); throw error; }
-  const after = await revalidate(tuple, {fetch});
-  if (after.status !== 'eligible' || JSON.stringify(after.compare) !== JSON.stringify(before.compare) || after.tuple?.baseSha !== tuple.baseSha || after.tuple?.headSha !== tuple.headSha) fail();
+  const after = await stage(dependencies.onFailure, 'github_final', () => revalidate(tuple, {fetch}));
+  if (after.status !== 'eligible' || JSON.stringify(after.compare) !== JSON.stringify(before.compare) || after.tuple?.baseSha !== tuple.baseSha || after.tuple?.headSha !== tuple.headSha) {
+    dependencies.onFailure?.(Object.freeze({kind:'github_stale'}));
+    fail();
+  }
   return `${scope}Coverage: ${projection.coverage}.\n\n${formatSecurityProfile('adversarial', certificate, projection)}`;
 }
 
