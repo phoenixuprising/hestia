@@ -4,7 +4,7 @@ import {minimizeCompare, validateSecurityProfile, formatSecurityProfile} from '.
 import {prepareRequest, decodeResponse} from './openai.mjs';
 
 const makeFile=(filename,patch='@@ -1,1 +1,1 @@\n-old\n+new')=>({filename,status:'modified',additions:1,deletions:1,changes:2,patch});
-const envelope=text=>JSON.stringify({object:'response',status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:JSON.stringify({findings:[{hunkId:'h1',lineId:'l1_2',ruleId:'authorization',severity:'high'}]})}]}]});
+const envelope=text=>JSON.stringify({object:'response',status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:JSON.stringify({findings:[{lineId:'l1_2',ruleId:'authorization'}]})}]}]});
 
 test('adversarial projection adds only exact safe deployment paths',()=>{
  const files=['compose.yaml','compose.postgresql.yaml','Dockerfile'].map(name=>makeFile(name));

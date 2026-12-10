@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {minimizeCompare, formatReview, validatePrivacy, ACCESSIBILITY_TAXONOMY} from './core.mjs';
+import {minimizeCompare, formatReview, formatSecurityProfile, serializePass, SECURITY_PROFILE_TAXONOMY, THREAT_MODEL_TAXONOMY, validatePrivacy, ACCESSIBILITY_TAXONOMY} from './core.mjs';
 import {prepareRequest, decodeResponse} from './openai.mjs';
 
 const make = () => minimizeCompare({files:[{filename:'web/app.mjs',status:'modified',additions:1,deletions:1,changes:2,patch:'@@ -4,1 +9,1 @@\n-old internal\n+new internal'}]});
@@ -45,6 +45,28 @@ test('request exposes only the approved minimized projection and immutable pass-
 });
 function makeEmpty(){return minimizeCompare({files:[]});}
 
+test('profile provider contract uses changed-line anchors and locally derived findings only',()=>{
+ const projection=make(), taxonomy={adversarial:SECURITY_PROFILE_TAXONOMY,threat_model:THREAT_MODEL_TAXONOMY};
+ const contextual=minimizeCompare({files:[{filename:'web/app.mjs',status:'modified',additions:1,deletions:1,changes:2,patch:'@@ -4,2 +9,2 @@\n context\n-old internal\n+new internal'}]});
+ assert.deepEqual(prepareRequest('adversarial',contextual).text.format.schema.properties.findings.items.properties.lineId.enum,['l1_2','l1_3']);
+ for(const pass of ['adversarial','threat_model']) {
+  const request=prepareRequest(pass,projection), schema=request.text.format.schema;
+  assert.deepEqual(Object.keys(schema.properties.findings.items.properties).sort(),['lineId','ruleId']);
+  assert.equal(schema.properties.findings.maxItems,8);
+  assert.deepEqual(schema.properties.findings.items.properties.lineId.enum,['l1_1','l1_2']);
+  assert.deepEqual(schema.properties.findings.items.properties.ruleId.enum,Object.keys(taxonomy[pass].rules));
+  const pair=[{lineId:'l1_2',ruleId:'authorization'},{lineId:'l1_1',ruleId:'deployment_boundary'}];
+  const cert=decodeResponse(pass,projection,envelope(findingsOnly(pair)));
+  assert.deepEqual(serializePass(cert,projection,taxonomy[pass]).findings.map(f=>[f.lineId,f.ruleId,f.severity]),[['l1_2','authorization','high'],['l1_1','deployment_boundary','medium']]);
+  assert.match(formatSecurityProfile(pass,cert,projection),/high/);
+  for(const bad of [
+   [{lineId:'l1_999',ruleId:'authorization'}],
+   [{lineId:'l1_1',ruleId:'authorization',hunkId:'h1'}],
+   [pair[0],pair[0]], Array.from({length:9},()=>pair[0])
+  ]) assert.throws(()=>decodeResponse(pass,projection,envelope(findingsOnly(bad))),{message:'provider response rejected'});
+  assert.ok(decodeResponse(pass,projection,envelope(findingsOnly([]))));
+ }
+});
 test('decodes a findings-only assistant response into trusted certificates for both passes',()=>{
   const projection=make();
   const safeFinding={hunkId:'h1',lineId:'l1_2',ruleId:'authorization',severity:'high'};
