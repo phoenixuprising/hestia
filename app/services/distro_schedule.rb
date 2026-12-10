@@ -34,15 +34,15 @@ class DistroSchedule
   def between(first, last)
     return [] if last < first
 
-    dates = first.iso8601..last.iso8601
-    meals = moved_meals.select { |meal| dates.cover?(meal["date"]) }
+    date_range = first.iso8601..last.iso8601
+    meals = moved_meals.select { |meal| date_range.cover?(meal["date"]) }
     @slots.each_value do |slot|
       start = [first, Date.iso8601(slot.fetch("date"))].max
       next if start > last
 
       (cycle_for(slot, start)..cycle_for(slot, last)).each do |cycle|
         meal = generate(slot, cycle)
-        next unless meal && !@moves.key?(meal["id"]) && dates.cover?(meal["date"])
+        next unless meal && !@moves.key?(meal["id"]) && date_range.cover?(meal["date"])
 
         meals << meal
       end
