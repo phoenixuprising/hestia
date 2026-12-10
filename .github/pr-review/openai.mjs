@@ -1,6 +1,6 @@
 import {validateSecurity, validatePrivacy, validateAccessibility, validateSecurityProfile, SECURITY_TAXONOMY, PRIVACY_TAXONOMY, ACCESSIBILITY_TAXONOMY, SECURITY_PROFILE_TAXONOMY, THREAT_MODEL_TAXONOMY} from './core.mjs';
 
-const MODEL = 'gpt-5.4-mini-2026-03-17';
+const MODELS = Object.freeze({security:'gpt-6.2-sol',privacy:'gpt-6.2-sol',adversarial:'gpt-6.2-sol',threat_model:'gpt-6.2-sol',accessibility:'gpt-6.1-terra'});
 const RAW_LIMIT = 128 * 1024;
 const OUTPUT_LIMIT = 16 * 1024;
 const INPUT_LIMIT = 24 * 1024;
@@ -38,7 +38,7 @@ function approvedProjection(pass, projection){
 }
 export function prepareRequest(pass, projection) {
   const user = approvedProjection(pass, projection);
-  return deepFreeze({model:MODEL,store:false,truncation:'disabled',max_output_tokens:800,background:false,
+  return deepFreeze({model:MODELS[pass],reasoning:{effort:'low'},store:false,truncation:'disabled',max_output_tokens:800,background:false,
     instructions:GUIDANCE[pass],input:user,
     text:{format:{type:'json_schema',name:`hestia_${pass}_v1`,strict:true,schema:schemas[pass]}}});
 }

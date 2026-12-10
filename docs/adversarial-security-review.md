@@ -1,5 +1,7 @@
 # Adversarial security review
 
+PR adversarial review and threat-model review use `gpt-6.2-sol` for security-focused analysis. Project availability and access to this model have not been verified.
+
 This Actions workflow is an advisory, not an approval, a complete audit, or a required check. It is separate from the existing [PR AI review](../.github/pr-review/README.md), CodeQL, and dependency review.
 
 | Trigger | Scope | Provider use |
