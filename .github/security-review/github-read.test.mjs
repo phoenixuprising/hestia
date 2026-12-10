@@ -62,6 +62,6 @@ test('does not retry missing or excessive timing; honors abort and never leaks e
   const fetch = createGitHubReadFetch('private-token', async () => { count++; return response(429, { 'retry-after': '2' }); });
   const pending = fetch(pull, { signal: controller.signal });
   setTimeout(() => controller.abort(), 5);
-  await assert.rejects(pending, error => !error.message.includes('private-token') && !error.message.includes(pull));
+  await assert.rejects(pending, { message: 'github_read_aborted' });
   assert.equal(count, 1);
 });
