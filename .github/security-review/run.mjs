@@ -5,7 +5,22 @@ import {reviewPr, reviewThreatModel} from './core.mjs';
 
 const FAILURE = 'Security review unavailable. No assessment was produced.\n';
 let diagnostic = 'review_unavailable';
-const DIAGNOSTICS = Object.freeze({credential_or_request:'Provider credentials or request configuration are unavailable.',deadline_or_network:'Provider request timed out or network transport failed.',upstream_http:'Provider rejected the request (HTTP {status}).',response_shape:'Provider transport response was invalid.',provider_output:'Provider output was rejected by local validation.'});
+let inputsParsed = false;
+const DIAGNOSTICS = Object.freeze({
+  credential_or_request: 'Provider credentials or request configuration are unavailable.',
+  deadline_or_network: 'Provider request timed out or network transport failed.',
+  upstream_http: 'Provider rejected the request (HTTP {status}).',
+  response_shape: 'Provider transport response was invalid.',
+  provider_output: 'Provider output was rejected by local validation.',
+  workflow_context: 'Workflow or event context was invalid.',
+  pr_lookup: 'Pull request lookup failed.',
+  pr_validation: 'Pull request author or revision validation failed.',
+  github_initial: 'Initial GitHub revision or compare validation failed.',
+  projection_preparation: 'Change projection failed.',
+  request_preparation: 'Provider request preparation failed.',
+  github_final: 'Final GitHub revision or compare validation failed.',
+  github_stale: 'Pull request changed during review; final compare was stale.',
+});
 function safeFailure(value) {
   if (!value || typeof value !== 'object') return;
   if (value.kind === 'upstream_http') {
@@ -73,7 +88,8 @@ async function main() {
     } else requireValue(rawNumber === undefined || rawNumber === '');
   }
 
-  const provider = paid ? {providerFetch: fetch, apiKey: env.OPENAI_API_KEY, onFailure: safeFailure} : {};
+  inputsParsed = true;
+  const provider = {onFailure: safeFailure, ...(paid ? {providerFetch: fetch, apiKey: env.OPENAI_API_KEY} : {})};
   const body = mode === 'pr'
     ? await reviewPr({number, event: eventName === 'pull_request_target' ? event : undefined, paid}, {fetch, ...provider})
     : await reviewThreatModel({text: await boundedText(resolve(here, '../../docs/security-review-context.md'), MAX_CONTEXT_BYTES), revision: env.GITHUB_WORKFLOW_SHA, paid}, provider);
@@ -85,6 +101,7 @@ try {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summary, {encoding: 'utf8'});
   else process.stdout.write(summary);
 } catch {
+  if (!inputsParsed) safeFailure({kind:'workflow_context'});
   try {
     const safeDiagnostic = `Diagnostic: ${diagnostic}\n`;
     process.stderr.write(safeDiagnostic);
