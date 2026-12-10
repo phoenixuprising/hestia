@@ -299,7 +299,7 @@ function calendar(state) {
     byDate.get(item.date).push(item);
   }
   const events = byDate.get(selected) ?? [];
-  return pageHeading("Calendar", "Upcoming activities in " + state.circle.timeZone.replaceAll("_", " ") + ".") +
+  return pageHeading("Calendar", "Upcoming activities in " + state.circle.timeZone.replaceAll("_", " ") + ". Select a date to update its agenda.") +
     `<div class="calendar-layout">
       <section class="panel calendar-panel" aria-label="Month calendar">
         <div class="calendar-head"><h2>${esc(dateFormat(first, { month: "long", year: "numeric" }))}</h2>
@@ -309,6 +309,7 @@ function calendar(state) {
             <button class="icon-button bordered" data-action="calendar-next" aria-label="Next month">${icon("right", 20)}</button>
           </div>
         </div>
+        <p class="calendar-count-hint">Numbers below dates show activity totals</p>
         <div class="calendar-grid">
           ${[...Array(7)].map((_, i) => `<span class="weekday">${esc(dateFormat(days[i], { weekday: "short" }))}</span>`).join("")}
           ${days.map(date => {
@@ -317,11 +318,12 @@ function calendar(state) {
               <span class="day-number">${Number(date.slice(-2))}</span>
               ${items.slice(0, 2).map(item => `<span class="day-event tone-${esc(pluginOf(state, item.record.plugin).tone)}">${esc(item.record.title)}</span>`).join("")}
               ${items.length > 2 ? `<span class="more-events">+${items.length - 2} more</span>` : ""}
+              ${items.length ? `<span class="calendar-count" aria-hidden="true">${items.length}</span>` : ""}
             </button>`;
           }).join("")}
         </div>
       </section>
-      <section class="panel day-panel"><h2>${esc(fullDate(selected))}</h2>
+      <section class="panel day-panel" aria-labelledby="selected-day-heading"><h2 id="selected-day-heading">${esc(fullDate(selected))}</h2>
         ${events.length ? `<ol class="schedule-list">${events.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Nothing scheduled.</p>'}
       </section>
     </div>`;
