@@ -27,6 +27,8 @@ function safeFailure(value) {
     if (Number.isInteger(value.status) && value.status >= 400 && value.status <= 599) diagnostic = DIAGNOSTICS.upstream_http.replace('{status}', String(value.status));
   } else if (typeof value.kind === 'string' && Object.hasOwn(DIAGNOSTICS, value.kind)) {
     diagnostic = DIAGNOSTICS[value.kind];
+    const outputReasons = Object.freeze({incomplete_output_token_budget:'Provider output exhausted its configured token budget.',incomplete_other:'Provider output was incomplete for an unclassified reason.',envelope:'Provider response envelope was invalid.',output_item:'Provider output item was invalid.',refusal:'Provider refused the requested review.',message_content:'Provider message content was invalid.',invalid_output_json:'Provider output was not valid JSON.',findings_shape:'Provider findings structure was invalid.',findings_validation:'Provider findings failed local validation.'});
+    if (value.kind === 'provider_output' && typeof value.reason === 'string' && Object.hasOwn(outputReasons, value.reason)) { diagnostic = outputReasons[value.reason]; return; }
     if (!['github_initial','github_final'].includes(value.kind) || !['pull','repository','compare'].includes(value.endpoint)) return;
     if (!['http','rate_limited','network','timeout','response_metadata','response_body','pr_identity','revision_mismatch','visibility','repository_identity','compare_contract','file_metadata'].includes(value.reason)) return;
     diagnostic += ` Endpoint: ${value.endpoint}; reason: ${value.reason}.`;
