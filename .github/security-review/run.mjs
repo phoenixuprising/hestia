@@ -2,6 +2,7 @@ import {open, appendFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {dirname, resolve} from 'node:path';
 import {reviewPr, reviewThreatModel} from './core.mjs';
+import {createGitHubReadFetch} from './github-read.mjs';
 
 const FAILURE = 'Security review unavailable. No assessment was produced.\n';
 let diagnostic = 'review_unavailable';
@@ -99,7 +100,7 @@ async function main() {
   inputsParsed = true;
   const provider = {onFailure: safeFailure, ...(paid ? {providerFetch: fetch, apiKey: env.OPENAI_API_KEY} : {})};
   const body = mode === 'pr'
-    ? await reviewPr({number, event: eventName === 'pull_request_target' ? event : undefined, paid}, {fetch, ...provider})
+    ? await reviewPr({number, event: eventName === 'pull_request_target' ? event : undefined, paid}, {fetch: createGitHubReadFetch(env.GH_REVIEW_READ_TOKEN), ...provider})
     : await reviewThreatModel({text: await boundedText(resolve(here, '../../docs/security-review-context.md'), MAX_CONTEXT_BYTES), revision: env.GITHUB_WORKFLOW_SHA, paid}, provider);
   return `## Adversarial security review\n\n${body}\n`;
 }
