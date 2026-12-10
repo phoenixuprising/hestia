@@ -21,9 +21,7 @@ async function assess(mode, projection, paid, {fetch, apiKey, onFailure}) {
   const request = prepareRequest(mode, projection);
   const response = await postResponses(request, {fetch, apiKey, onFailure});
   if (response.status !== 'success') fail();
-  let certificate;
-  try { certificate = decodeResponse(mode, projection, response.raw); }
-  catch (error) { onFailure?.(Object.freeze({kind:'provider_output'})); throw error; }
+  const certificate = decodeResponse(mode, projection, response.raw, reason => onFailure?.({kind:'provider_output', reason}));
   return `${mode} review. Coverage: ${projection.coverage}.\n\n${formatSecurityProfile(mode, certificate, projection)}`;
 }
 
@@ -55,9 +53,7 @@ export async function reviewPr({number, event, paid}, dependencies = {}) {
   const request = await stage(dependencies.onFailure, 'request_preparation', () => prepareRequest('adversarial', projection));
   const response = await postResponses(request, {fetch: dependencies.providerFetch, apiKey: dependencies.apiKey, onFailure: dependencies.onFailure});
   if (response.status !== 'success') fail();
-  let certificate;
-  try { certificate = decodeResponse('adversarial', projection, response.raw); }
-  catch (error) { dependencies.onFailure?.(Object.freeze({kind:'provider_output'})); throw error; }
+  const certificate = decodeResponse('adversarial', projection, response.raw, reason => dependencies.onFailure?.({kind:'provider_output', reason}));
   const after = await snapshot('github_final');
   if (after.status !== 'eligible' || JSON.stringify(after.compare) !== JSON.stringify(before.compare) || after.tuple?.baseSha !== tuple.baseSha || after.tuple?.headSha !== tuple.headSha) {
     dependencies.onFailure?.(Object.freeze({kind:'github_stale'}));

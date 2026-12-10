@@ -1,6 +1,6 @@
 # Adversarial security review
 
-PR adversarial review and threat-model review use `gpt-6.2-sol` for security-focused analysis. Project availability and access to this model have not been verified.
+PR adversarial review and threat-model review use `gpt-6.2-sol` with a maximum of 3,200 output tokens per request, shared between reasoning and the structured findings. This raises the maximum potential cost per run; the separate three-pass PR review remains at 800 per pass. Project availability and access to this model have not been verified.
 
 This Actions workflow is an advisory, not an approval, a complete audit, or a required check. It is separate from the existing [PR AI review](../.github/pr-review/README.md), CodeQL, and dependency review.
 
