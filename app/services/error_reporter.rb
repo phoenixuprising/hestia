@@ -2,7 +2,6 @@ require "uri"
 require "net/http"
 require "json"
 require "securerandom"
-require "time"
 require "thread"
 
 class ErrorReporter
@@ -41,20 +40,32 @@ class ErrorReporter
     @worker.abort_on_exception = false
   end
 
-  def report(exception)
+  def report_status(status, exception: nil)
+    status = Integer(status)
+    return unless (400..599).cover?(status)
+
     event_id = SecureRandom.hex(16)
     event = {
       "event_id" => event_id,
-      "timestamp" => Time.now.utc.iso8601,
       "platform" => "ruby",
-      "level" => "error",
-      "exception" => { "values" => [{ "type" => safe_class(exception), "value" => "", "stacktrace" => { "frames" => safe_frames(exception) } }] }
+      "level" => status >= 500 ? "error" : "warning",
+      "message" => "HTTP #{status}",
+      "tags" => { "http.status_code" => status.to_s }
     }
+    if status >= 500 && exception.is_a?(Exception)
+      event["exception"] = { "values" => [{ "type" => safe_class(exception), "value" => "", "stacktrace" => { "frames" => safe_frames(exception) } }] }
+    else
+      event["fingerprint"] = ["http", status.to_s]
+    end
     envelope = { "event_id" => event_id }
     item = { "type" => "event", "content_type" => "application/json" }
     @queue.push([envelope, item, event], true)
   rescue ThreadError, StandardError
     nil
+  end
+
+  def report(exception)
+    report_status(500, exception: exception)
   end
 
   private

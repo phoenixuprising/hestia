@@ -1,6 +1,6 @@
 # Optional GlitchTip error reporting
 
-Reporting is opt-in; unset or empty `ERROR_REPORTING_DSN` disables it. Hestia sends only exception class, app-relative stack frames and required Sentry envelope metadata. Messages, request context, URLs, identities, locals, breadcrumbs, traces and replay are not sent. Delivery is asynchronous, bounded and best-effort.
+Reporting is opt-in; unset or empty `ERROR_REPORTING_DSN` disables it. Hestia reports each final HTTP 400–599 response using only the numeric status (as a tag and fixed `HTTP <status>` title), plus required Sentry envelope metadata. For 5xx responses that carry an exception, it additionally sends the exception class and filtered app-relative stack frames. Exception messages, request context, URLs, paths, IPs, identities, params, headers, bodies, cookies, locals, breadcrumbs, traces and replay are not sent. An outer optional middleware observes the final Rack status, including request-boundary rejections and Rails-rendered errors, and returns the original response unchanged. Delivery is asynchronous, bounded, best-effort and has no retries.
 
 To add the bundled private GlitchTip stack, provide `GLITCHTIP_DB_PASSWORD` as a newly generated hex-only password (hex avoids URL escaping), and `GLITCHTIP_SECRET_KEY` through your external secret manager/environment; neither secret is supplied or stored here. Optionally set `GLITCHTIP_OPERATOR_URL` and `GLITCHTIP_EVENT_RETENTION_DAYS` (default 14).
 

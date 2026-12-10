@@ -57,6 +57,8 @@ class ErrorReporterTest < Minitest::Test
       assert_equal "event", item.fetch("type")
       assert_equal "application/json", item.fetch("content_type")
       assert_equal envelope.fetch("event_id"), event.fetch("event_id")
+      assert_equal %w[event_id exception level message platform tags], event.keys.sort
+      assert_equal({ "http.status_code" => "500" }, event.fetch("tags"))
       refute_includes body, "SECRET-MESSAGE"
       assert_includes headers, "sentry_key=public-key"
     end
@@ -122,6 +124,10 @@ class ProbeController < ApiController
       render plain: "unavailable", status: 503
     end
 
+    def ok
+      render plain: "ok"
+    end
+
     def unexpected
       raise RuntimeError, "SECRET-SENTINEL"
     end
@@ -132,6 +138,7 @@ class ErrorReporterRailsTest < Minitest::Test
     get "/__error_probe/domain", to: "probe#domain_error"
     get "/__error_probe/busy", to: "probe#busy"
     get "/__error_probe/unavailable", to: "probe#unavailable"
+    get "/__error_probe/ok", to: "probe#ok"
     get "/__error_probe/unexpected", to: "probe#unexpected"
   end
 
@@ -147,8 +154,8 @@ class ErrorReporterRailsTest < Minitest::Test
     @uri.port = @original_port
   end
 
-  def test_expected_errors_and_bare_503_are_not_reported
-    with_http_receiver do |port, received|
+  def test_final_4xx_and_5xx_statuses_are_reported_without_request_context
+    with_http_receiver(request_count: 4) do |port, received|
       point_reporter_at(port)
       ["/__error_probe/domain", "/__error_probe/busy", "/__error_probe/unavailable", "/missing-probe-route"].each do |path|
         response = Rack::MockRequest.new(Rails.application).get(path, "HTTP_HOST" => "example.test")
@@ -159,12 +166,17 @@ class ErrorReporterRailsTest < Minitest::Test
         end
         assert_equal expected_status, response.status
       end
-      assert_no_connection(received)
+      events = 4.times.map { JSON.parse(Timeout.timeout(4) { received.pop }[1].lines.last) }
+      assert_equal %w[404 422 503 503], events.map { |event| event.fetch("tags").fetch("http.status_code") }.sort
+      events.each do |event|
+        assert_equal %w[event_id fingerprint level message platform tags], event.keys.sort
+        assert_equal ["http.status_code"], event.fetch("tags").keys
+      end
     end
   end
 
   def test_unexpected_500_is_reported_without_exception_or_request_secrets
-    with_http_receiver do |port, received|
+    with_http_receiver(request_count: 2) do |port, received|
       point_reporter_at(port)
       response = Rack::MockRequest.new(Rails.application).get(
         "/__error_probe/unexpected?token=QUERY-SECRET", "HTTP_HOST" => "example.test", "HTTP_X_SENTINEL" => "HEADER-SECRET"
@@ -177,6 +189,38 @@ class ErrorReporterRailsTest < Minitest::Test
       refute_includes body, "SECRET-SENTINEL"
       refute_includes body, "HEADER-SECRET"
       refute_includes body, "QUERY-SECRET"
+      event = JSON.parse(body.lines.last)
+      assert_equal %w[event_id exception level message platform tags], event.keys.sort
+      assert_equal({ "http.status_code" => "500" }, event.fetch("tags"))
+      assert_equal "HTTP 500", event.fetch("message")
+      assert_equal "ruby", event.fetch("platform")
+      assert_equal "error", event.fetch("level")
+      exception = event.fetch("exception").fetch("values").first
+      assert_equal "RuntimeError", exception.fetch("type")
+      assert_equal "", exception.fetch("value")
+      assert_no_connection(received)
+    end
+  end
+
+  def test_boundary_rejection_is_reported_once_and_response_is_preserved
+    with_http_receiver(request_count: 2) do |port, received|
+      point_reporter_at(port)
+      response = Rack::MockRequest.new(Rails.application).post(
+        "/api/example", "HTTP_HOST" => "example.test", "CONTENT_TYPE" => "application/json", "CONTENT_LENGTH" => "2", "rack.input" => StringIO.new("{}")
+      )
+      assert_equal 403, response.status
+      assert_equal "application/json", response.headers.fetch("content-type")
+      assert_equal 403, JSON.parse(Timeout.timeout(4) { received.pop }[1].lines.last).fetch("tags").fetch("http.status_code").to_i
+      assert_no_connection(received)
+    end
+  end
+
+  def test_successful_response_is_not_reported
+    with_http_receiver do |port, received|
+      point_reporter_at(port)
+      response = Rack::MockRequest.new(Rails.application).get("/__error_probe/ok", "HTTP_HOST" => "example.test")
+      assert_equal [200, "ok"], [response.status, response.body]
+      assert_no_connection(received)
     end
   end
 
@@ -198,20 +242,22 @@ class ErrorReporterRailsTest < Minitest::Test
     @uri.port = port
   end
 
-  def with_http_receiver
+  def with_http_receiver(request_count: 1)
     server = TCPServer.new("127.0.0.1", 0)
     received = Queue.new
     worker = Thread.new do
-      socket = server.accept
-      request = +""
-      request << socket.readpartial(4096) until request.include?("\r\n\r\n")
-      headers, body = request.split("\r\n\r\n", 2)
-      length = headers[/Content-Length: (\d+)/i, 1].to_i
-      body ||= +""
-      body << socket.readpartial(4096) while body.bytesize < length
-      received << [headers, body]
-      socket.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-      socket.close
+      request_count.times do
+        socket = server.accept
+        request = +""
+        request << socket.readpartial(4096) until request.include?("\r\n\r\n")
+        headers, body = request.split("\r\n\r\n", 2)
+        length = headers[/Content-Length: (\d+)/i, 1].to_i
+        body ||= +""
+        body << socket.readpartial(4096) while body.bytesize < length
+        received << [headers, body]
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        socket.close
+      end
     rescue IOError, EOFError
       nil
     end
