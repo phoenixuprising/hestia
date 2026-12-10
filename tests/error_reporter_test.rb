@@ -57,6 +57,8 @@ class ErrorReporterTest < Minitest::Test
       assert_equal "event", item.fetch("type")
       assert_equal "application/json", item.fetch("content_type")
       assert_equal envelope.fetch("event_id"), event.fetch("event_id")
+      assert_equal %w[event_id exception level message platform tags], event.keys.sort
+      assert_equal({ "http.status_code" => "500" }, event.fetch("tags"))
       refute_includes body, "SECRET-MESSAGE"
       assert_includes headers, "sentry_key=public-key"
     end
@@ -166,7 +168,10 @@ class ErrorReporterRailsTest < Minitest::Test
       end
       events = 4.times.map { JSON.parse(Timeout.timeout(4) { received.pop }[1].lines.last) }
       assert_equal %w[404 422 503 503], events.map { |event| event.fetch("tags").fetch("http.status_code") }.sort
-      events.each { |event| refute event.key?("exception") }
+      events.each do |event|
+        assert_equal %w[event_id fingerprint level message platform tags], event.keys.sort
+        assert_equal ["http.status_code"], event.fetch("tags").keys
+      end
     end
   end
 
@@ -185,7 +190,11 @@ class ErrorReporterRailsTest < Minitest::Test
       refute_includes body, "HEADER-SECRET"
       refute_includes body, "QUERY-SECRET"
       event = JSON.parse(body.lines.last)
-      assert_equal "500", event.fetch("tags").fetch("http.status_code")
+      assert_equal %w[event_id exception level message platform tags], event.keys.sort
+      assert_equal({ "http.status_code" => "500" }, event.fetch("tags"))
+      assert_equal "HTTP 500", event.fetch("message")
+      assert_equal "ruby", event.fetch("platform")
+      assert_equal "error", event.fetch("level")
       exception = event.fetch("exception").fetch("values").first
       assert_equal "RuntimeError", exception.fetch("type")
       assert_equal "", exception.fetch("value")

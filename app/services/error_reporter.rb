@@ -2,7 +2,6 @@ require "uri"
 require "net/http"
 require "json"
 require "securerandom"
-require "time"
 require "thread"
 
 class ErrorReporter
@@ -48,7 +47,6 @@ class ErrorReporter
     event_id = SecureRandom.hex(16)
     event = {
       "event_id" => event_id,
-      "timestamp" => Time.now.utc.iso8601,
       "platform" => "ruby",
       "level" => status >= 500 ? "error" : "warning",
       "message" => "HTTP #{status}",
