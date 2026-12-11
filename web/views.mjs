@@ -56,7 +56,7 @@ function sidebar(state) {
   const currentActivity = route.page === "activity" ? recordOf(state, route.id) : null;
   const utilityId = currentActivity?.plugin ?? (route.page === "distros" ? "distros" : route.page === "utility" ? route.id : "");
   return `<aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
-    ${brand(circle.id)}
+    <div class="sidebar-brand-row">${brand(circle.id)}<button class="icon-button drawer-close" data-action="menu-close" aria-label="Close navigation">${icon("close", 17)}</button></div>
     <details class="circle-picker">
       <summary aria-label="Switch circles" class="circle-summary">
         ${avatar(circle.name, "circle-avatar")}

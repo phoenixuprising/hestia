@@ -151,7 +151,7 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .btn:disabled:hover, .icon-button:disabled:hover { color: var(--muted); background: var(--surface-soft); border-color: var(--control-line); }
 .btn-link { color: var(--green); }
 .icon-button { padding: 0; width: 38px; height: 38px; color: var(--muted); }
-.menu-toggle, .drawer-backdrop { display: none; }
+.menu-toggle, .drawer-backdrop, .drawer-close { display: none; }
 
 .content { max-width: 1460px; margin: 0 auto; padding: 29px clamp(18px, 3vw, 42px) 48px; }
 .hero {
@@ -382,7 +382,9 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 @media (max-width: 830px) {
   .shell { display: block; }
   .sidebar { position: fixed; inset: 0 auto 0 0; width: min(280px, 84vw); transform: translateX(-100%); visibility: hidden; transition: transform .16s, visibility .16s; }
-  .drawer-open .sidebar { transform: translateX(0); visibility: visible; }
+  .sidebar-brand-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+  .drawer-close { display: inline-flex; }
+  .drawer-open .sidebar { transform: translateX(0); visibility: visible; transition-property: transform; }
   .drawer-open .drawer-backdrop { display: block; position: fixed; inset: 0; z-index: 9; background: var(--backdrop); }
   .menu-toggle { display: inline-flex; flex: 0 0 auto; margin-left: -6px; }
   .breadcrumbs { margin-right: auto; }
