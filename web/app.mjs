@@ -2,7 +2,7 @@ import { request } from "./request.mjs";
 import { pageHref } from "./routes.mjs";
 import { todayIn } from "./common/display.mjs";
 import { demo } from "./config.mjs";
-import { activityResults, brand, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs"
+import { activityResults, brand, circleToday, matchingRecords, pluginOf, publicStatusMessage, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs"
 import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, publicationForm } from "./dialogs.mjs";
 import { createDistroHandlers, filterDistroAllergens, updateDistroInputs } from "./distro-actions.mjs";
 import { loadDistroPage, renderDistros } from "./distro-views.mjs";
@@ -10,6 +10,7 @@ import { loadDistroPage, renderDistros } from "./distro-views.mjs";
 const app = document.querySelector("#app");
 const initialRoute = app.dataset.route ? JSON.parse(app.dataset.route) : { page: "overview" };
 const modal = document.querySelector("#modal");
+const publicAnnouncement = document.querySelector("#public-announcement");
 const toast = document.querySelector("#toast");
 const calendarStatus = document.querySelector("#calendar-status");
 const state = {
@@ -90,7 +91,8 @@ async function handleRoute(route = currentRoute(), focusDestination = false) {
   const publicDistro = page === "public-distro";
   state.distroPublic = publicDistro ? { loading: true } : null;
   const publicRoute = ["public", "public-calendar", "public-listing"].includes(page);
-  state.publicPage = publicRoute ? { page, id, listings: [], next: null, loading: false, error: "" } : null;
+  state.publicPage = publicRoute ? { page, id, listings: [], next: null, loading: false, failure: "" } : null;
+  if (!publicRoute && publicAnnouncement.textContent) publicAnnouncement.textContent = "";
   const [editId, token] = publicDistro ? (new URLSearchParams(location.hash.slice(1)).get("edit") ?? "").split(".") : [];
   const guestEdit = /^[a-f0-9-]{36}$/.test(editId) && /^[A-Za-z0-9_-]{43}$/.test(token) ? { id: editId, token } : null;
   state.route = { ...route, guestEdit };
@@ -150,12 +152,17 @@ async function loadPublicDistro() {
 async function loadPublicPage() {
   const page = state.publicPage;
   if (!page || page.loading) return;
+  const cursor = page.next;
   page.loading = true;
-  page.error = "";
+  page.failure = "";
+  const hadFocus = document.activeElement?.matches('[data-action="more-public"]');
   render();
+  const status = document.querySelector("#public-loading");
+  if (hadFocus) status?.focus();
+  publicAnnouncement.textContent = publicStatusMessage(page);
   try {
     const query = new URLSearchParams();
-    if (page.next) query.set("after", page.next);
+    if (cursor) query.set("after", cursor);
     if (page.page === "public-calendar") query.set("calendar", "1");
     if (page.page === "public-listing") {
       const listing = await request("/api/public-listings/" + encodeURIComponent(page.id));
@@ -164,12 +171,20 @@ async function loadPublicPage() {
       const { listings, next } = await request("/api/public-listings?" + query);
       page.listings.push(...listings);
       page.next = next;
+      page.addedCount = cursor ? listings.length : undefined;
     }
   } catch (error) {
-    page.error = error.message;
+    page.failure = page.page === "public-listing" && error?.status === 404 ? "unavailable" : "retryable";
   } finally {
     page.loading = false;
-    if (state.publicPage === page) render();
+    if (state.publicPage === page) {
+      const restoreFocus = hadFocus && document.activeElement === status;
+      render();
+      if (restoreFocus) {
+        (document.querySelector('[data-action="more-public"], .public-recovery') ?? document.querySelector("#main"))?.focus({ preventScroll: true });
+      }
+      publicAnnouncement.textContent = publicStatusMessage(page);
+    }
   }
 }
 
