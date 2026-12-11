@@ -11,6 +11,7 @@ const app = document.querySelector("#app");
 const initialRoute = app.dataset.route ? JSON.parse(app.dataset.route) : { page: "overview" };
 const modal = document.querySelector("#modal");
 const toast = document.querySelector("#toast");
+const calendarStatus = document.querySelector("#calendar-status");
 const state = {
   account: null, circles: [], circle: null, needsSetup: false, authMode: "", inviteCode: "",
   route: { page: "overview", id: "" }, mode: "open", filter: "all", query: "",
@@ -129,6 +130,7 @@ function renderPrivateRoute() {
 
 function render() {
   clearTimeout(announcementTimer);
+  calendarStatus.textContent = "";
   app.innerHTML = state.distroPublic ? `<div class="distro-public-shell">${brand()}<main id="main" tabindex="-1">${renderDistros(state)}</main></div>` : state.publicPage ? renderPublic(state.publicPage, Boolean(state.account)) :
     state.circle ? renderWorkspace(state, window.hestiaAppearance) : renderAccount(state, window.hestiaAppearance);
   const sidebar = document.querySelector("#sidebar");
@@ -344,11 +346,17 @@ function selectedDate(delta) {
   state.month = next.slice(0, 7);
   state.day = next;
   render();
+  calendarAnnouncement();
   document.querySelector('[data-action="calendar-' + (delta > 0 ? "next" : "prev") + '"]')?.focus();
 }
 
 function focusDay() {
   document.querySelector('[data-action="select-day"][aria-pressed="true"]')?.focus();
+}
+
+function calendarAnnouncement() {
+  const label = document.querySelector('[data-action="select-day"][aria-pressed="true"]')?.getAttribute("aria-label");
+  calendarStatus.textContent = label ? "Agenda: " + label : "";
 }
 
 function inviteCode(value) {
@@ -474,12 +482,15 @@ const actions = {
     state.month = state.day.slice(0, 7);
     render();
     focusDay();
+    calendarAnnouncement();
   },
   "select-day"(button) {
+    const changed = (state.day || circleToday(state)) !== button.dataset.id;
     state.day = button.dataset.id;
     state.month = state.day.slice(0, 7);
     render();
     focusDay();
+    if (changed) calendarAnnouncement();
   },
   "toggle-plugin"(button) {
     run(async () => {
