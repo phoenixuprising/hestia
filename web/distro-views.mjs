@@ -78,7 +78,7 @@ export function canEditContribution(item, guestEdit) {
   return item && !item.editInWorkspace && (item.mine || guestEdit?.id === item.id);
 }
 
-function contributions(entry, meal, guestEdit, hasWorkspaceAccess) {
+function contributions(entry, meal, guestEdit, hasWorkspaceAccess, publicCircle) {
   const items = entry.contributions.filter(row => row.meal === meal.id && row.details);
   return `<section class="distro-contributions"><h2>What people are bringing</h2>
     ${["food", "supplies"].map(type => {
@@ -89,13 +89,17 @@ function contributions(entry, meal, guestEdit, hasWorkspaceAccess) {
           const amount = [item.quantity, unit].filter(Boolean).join(" ");
           const hasDetails = ingredients || allergens?.length || other;
           const flags = [...(allergens ?? []), other].filter(Boolean);
+          const reported = item.details.noAllergensReported === true ? "Reported allergens: None reported by contributor" :
+            flags.length ? `Reported allergens: ${esc(flags.join(", "))}` : "Reported allergens: Not provided";
           const edit = item.editInWorkspace && hasWorkspaceAccess ?
             distroAction("edit-item", "Edit in workspace", item.id, "Edit " + name + " in workspace", "btn-link") :
             canEditContribution(item, guestEdit) ? distroAction("edit-item", "Edit", item.id, "Edit " + name, "btn-link") : "";
           return `<li class="distro-row"><div><strong>${esc(name)}</strong>${amount || item.need ? `<small>${esc([amount, item.need ? "Fills a need" : ""].filter(Boolean).join(" · "))}</small>` : ""}
-            ${hasDetails ? `<details><summary>Ingredients &amp; allergens</summary>
+            ${type === "food" && !publicCircle ? `<p class="distro-allergen-report">${reported}</p>` : ""}
+            ${publicCircle ? (hasDetails ? `<details><summary>Ingredients &amp; allergens</summary>
               ${ingredients ? `<p class="preserve">Ingredients: ${esc(ingredients)}</p>` : ""}
-              ${flags.length ? `<p>Allergens: ${esc(flags.join(", "))}</p>` : ""}</details>` : ""}</div>
+              ${flags.length ? `<p>Allergens: ${esc(flags.join(", "))}</p>` : ""}</details>` : "") :
+              (ingredients ? `<details><summary>Ingredients</summary><p class="preserve">Ingredients: ${esc(ingredients)}</p></details>` : "")}</div>
             ${edit}
           </li>`;
         }).join("") || '<li class="quiet distro-row">Nothing signed up yet.</li>'}</ul>`;
@@ -200,7 +204,7 @@ function mealDetails(state, entry, meal, publicCircle, canManage) {
       ${entry.publicMeal ? distroAction("move-public", "Move public meal") : ""}
       ${publicationActions(entry, circleId, entry.publicMeal?.id)}
     </div>
-    ${needed(entry)}${contributions(entry, meal, state.route.guestEdit, hasWorkspaceAccess)}
+    ${needed(entry)}${contributions(entry, meal, state.route.guestEdit, hasWorkspaceAccess, publicCircle)}
     ${upcoming.length ? `<section class="distro-upcoming"><h2>Upcoming meals</h2><ul>${upcoming.map(item => `<li>
       <a class="text-link" href="${esc(distroLink(entry, { publicCircle, circleId, target: item.id }))}">${esc(fullDistroDate(item.date))}</a>
       <small>${esc(distroTime(item.time))} · ${esc(item.place)}</small></li>`).join("")}</ul></section>` : ""}

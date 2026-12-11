@@ -114,15 +114,43 @@ test("distro separates private details from public copies and protects guest edi
   assert.equal((await api(privateDetail, {cookie})).data.meal.place, "Synthetic picnic shelter");
   const food = {operation: "distro.contribution", id, entry: crypto.randomUUID(), type: "food", ...target,
     details: {name: "Private bread", ingredients: "Private recipe", allergens: ["Wheat"]},
-    public: {name: "Published bread"}};
+    public: {name: "Published bread", allergens: ["Sesame"]}};
   await change({...food, date: date(8)}, 404);
   const {data: privateFood} = await change(food);
   const storedFood = privateFood.circle.distros[0].contributions.find(item => item.id === food.entry);
   assert.equal(storedFood.details.ingredients, "Private recipe");
   assert.deepEqual(storedFood.details.allergens, ["Wheat"]);
+  const explicitNone = {...food, entry: crypto.randomUUID(), details: {name: "Private fruit", noAllergensReported: true},
+    public: {name: "Published fruit", noAllergensReported: true}};
+  const legacyFood = {...food, entry: crypto.randomUUID(), details: {name: "Private stew", allergens: [], other: ""}, public: undefined};
+  await change(explicitNone);
+  await change(legacyFood);
+  const privateMeal = (await api(privateDetail, {cookie})).data;
+  assert.equal(privateMeal.contributions.find(item => item.id === explicitNone.entry).details.noAllergensReported, true);
+  assert.equal(Object.hasOwn(privateMeal.contributions.find(item => item.id === legacyFood.entry).details, "noAllergensReported"), false);
+  const privateRoute = {circleId, entryId: id, target: target.meal};
+  const privateView = renderDistros({circle: {id: circleId, plugins: [{id: "distros", enabled: true}]},
+    route: privateRoute, distroPage: {route: privateRoute, entry: privateMeal}});
+  assert.match(privateView, /Reported allergens: Wheat/);
+  assert.match(privateView, /Reported allergens: None reported by contributor/);
+  assert.match(privateView, /Reported allergens: Not provided/);
+  assert.match(privateView, /<details><summary>Ingredients<\/summary>/);
+  const publicMeal = (await api(publicDetail)).data;
+  const publicFruit = publicMeal.contributions.find(item => item.id === explicitNone.entry);
+  assert.equal(publicFruit.public.name, "Published fruit");
+  assert.equal(Object.hasOwn(publicFruit.public, "noAllergensReported"), false);
+  assert.equal(Object.hasOwn(publicFruit, "details"), false);
+  const publicView = renderDistros({route: privateRoute, distroPublic: {entry: publicMeal}});
+  assert.match(publicView, /<details><summary>Ingredients &amp; allergens<\/summary>\s*<p>Allergens: Sesame<\/p>/);
+  assert.doesNotMatch(publicView, /Reported allergens|Private fruit|Private stew|Private recipe|Wheat/);
+  await change({...explicitNone, entry: crypto.randomUUID(), details: {name: "Contradictory food", noAllergensReported: true, allergens: ["Wheat"]}}, 400);
+  await change({...explicitNone, entry: crypto.randomUUID(), details: {name: "Invalid report", noAllergensReported: "yes"}}, 400);
+  await change({operation: "distro.cancel", id, entry: explicitNone.entry});
+  await change({operation: "distro.cancel", id, entry: legacyFood.entry});
   const publishedFood = (await api(publicRoute)).data.contributions.find(item => item.id === food.entry);
   assert.equal(publishedFood.public.name, "Published bread");
   assert.equal(publishedFood.public.ingredients, "");
+  assert.equal(Object.hasOwn(publishedFood.public, "noAllergensReported"), false);
   assert.equal(publishedFood.details, undefined);
   assert.equal(publishedFood.editInWorkspace, undefined);
   const {data: publicOwnerView} = await api(publicDetail, {cookie});

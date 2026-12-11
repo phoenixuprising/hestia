@@ -493,8 +493,17 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 .distro-required { color: var(--danger); }
 .distro-check { display: flex; align-items: start; gap: 8px; }
 .distro-check input { flex: 0 0 auto; width: 1rem; height: 1rem; accent-color: var(--green); margin: 3px 0 0; }
-.distro-allergen-options { border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; padding: 4px 8px; }
-.distro-allergen-options label { padding: 6px 0; cursor: pointer; }
+.distro-allergens { display: grid; gap: 4px; }
+.allergen-picker > summary {
+  display: list-item; width: fit-content; min-height: 44px; padding: 12px;
+  border: 1px solid var(--line); border-radius: 8px; color: var(--green); cursor: pointer;
+}
+.allergen-picker > summary:hover { background: var(--surface-soft); }
+.allergen-picker > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.distro-allergen-options { border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; padding: 8px; }
+.distro-allergen-options label, .distro-allergens > .distro-check { min-height: 44px; align-items: center; cursor: pointer; }
+.distro-allergens p { margin: 0; }
+.distro-allergen-report { margin: 4px 0 0; color: var(--muted); font-size: .875rem; }
 .distro-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .distro-calendar-cell { min-height: 62px; border: 1px solid var(--line); padding: 6px; }
 .distro-calendar-cell a { font-size: .8rem; display: block; margin-top: 6px; padding: 4px; border-radius: 4px; background: var(--surface-soft); text-decoration: underline; color: var(--green); overflow-wrap: anywhere; }

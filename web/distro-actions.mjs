@@ -109,15 +109,16 @@ function needsForm(entry, meal, publicCircle) {
     "Post need", mealWhen(meal));
 }
 
-function allergenPicker(details, allergens) {
+function allergenPicker(details, allergens, publicPage) {
   return `<fieldset class="distro-form-group" data-allergens><legend>Allergens</legend><div class="distro-allergens">
-    ${field('<span class="sr-only">Filter allergens</span>', "allergen-filter", "", 'type="search" placeholder="Search allergens" autocomplete="off" data-distro-input="allergens" aria-controls="distro-allergen-options" aria-expanded="false"')}
-    <div id="distro-allergen-options" class="distro-allergen-options" hidden>
+    <details class="allergen-picker"><summary>Choose allergens</summary><div id="distro-allergen-options" class="distro-allergen-options">
+      ${field('<span class="sr-only">Filter allergens</span>', "allergen-filter", "", 'type="search" placeholder="Search allergens" autocomplete="off" data-distro-input="allergens" aria-controls="distro-allergen-options"')}
       ${allergens.map(value => `<label class="distro-check" data-allergen-option="${esc(value.toLowerCase())}">
         <input type="checkbox" name="allergen" value="${esc(value)}" ${details.allergens?.includes(value) ? "checked" : ""}>${esc(value)}</label>`).join("")}
       <label class="distro-check" data-allergen-option="other"><input type="checkbox" name="has-other" data-distro-input="other" ${details.other ? "checked" : ""}>Other</label>
       <p class="quiet" role="status" data-no-allergens hidden>No matching allergens.</p>
-    </div><p class="quiet" data-selected-allergens>${esc([...(details.allergens ?? []), details.other ? "Other" : ""].filter(Boolean).join(", "))}</p>
+    </div></details><p class="quiet" data-selected-allergens aria-live="polite">${esc(details.noAllergensReported === true ? "No known allergens reported." : [...(details.allergens ?? []), details.other ? "Other" : ""].filter(Boolean).join(", ") || "No allergens selected yet.")}</p>
+    ${!publicPage ? `<label class="distro-check"><input type="checkbox" name="noAllergensReported" aria-describedby="distro-allergen-report-help" ${details.noAllergensReported === true ? "checked" : ""}>Report no known allergens</label><p class="quiet" id="distro-allergen-report-help">This report stays in the workspace. Leaving both blank means not provided.</p>` : ""}
   </div><div data-other-field ${details.other ? "" : "hidden"}>${field("Other allergen", "other", details.other, 'maxlength="120"')}</div>
   </fieldset>`;
 }
@@ -131,7 +132,7 @@ function contributionForm(entry, meal, need, item, publicPage, guest) {
   const units = need?.details.unit ? `<p class="quiet">Unit · ${esc(need.details.unit)}</p>` :
     field("Unit", "unit", details.unit, 'maxlength="40"');
   const food = `<div class="form-stack" data-food-fields ${type === "food" ? "" : "hidden"}>
-    <label class="field"><span>Ingredients</span><textarea name="ingredients" rows="3" maxlength="1200">${esc(details.ingredients)}</textarea></label>${allergenPicker(details, entry.allergens)}</div>`;
+    <label class="field"><span>Ingredients</span><textarea name="ingredients" rows="3" maxlength="1200">${esc(details.ingredients)}</textarea></label>${allergenPicker(details, entry.allergens, publicPage)}</div>`;
   const publicChoice = !publicPage && entry.public ? `<label class="distro-check"><input type="checkbox" name="publish" ${item?.public ? "checked" : ""}>Show these item details on the public distro page.</label>` : "";
   const cancel = item ? distroAction("cancel-item", "Cancel signup", item.id, "Cancel signup for " + details.name, "btn-link") : "";
   const guestHelp = guest && !item ? '<p class="quiet">No account or email is required. Save the private link after signing up to edit or cancel your contribution.</p>' : "";
@@ -164,11 +165,12 @@ export function createDistroHandlers({ state, request, change, render, navigate,
   }
   async function send(context, operation, fields, details, publish = false) {
     let result;
+    const { noAllergensReported, ...publicDetails } = details ?? {};
     if (context.publicCircle) {
       const path = "/api/public-distros/" + encodeURIComponent(context.publicCircle) + "/" + encodeURIComponent(context.entry.id);
-      result = await request(path, { operation, ...fields, public: details });
+      result = await request(path, { operation, ...fields, public: details ? publicDetails : undefined });
     } else {
-      result = await change(operation, { ...fields, details, public: publish ? details : undefined });
+      result = await change(operation, { ...fields, details, public: publish && details ? publicDetails : undefined });
     }
     await refresh();
     return result;
@@ -350,7 +352,7 @@ export function createDistroHandlers({ state, request, change, render, navigate,
     },
     async "distro-contribution"(form, values) {
       const context = currentDistro(state);
-      const { entry, meal } = context;
+      const { entry, meal, publicCircle } = context;
       const item = form.dataset.id ? entry.contributions.find(row => row.id === form.dataset.id) : null;
       const need = (item ? entry.needs : entry.mealNeeds).find(row => row.id === values.need);
       const id = item?.id || crypto.randomUUID();
@@ -360,7 +362,9 @@ export function createDistroHandlers({ state, request, change, render, navigate,
         unit: need?.details.unit || values.unit,
         ingredients: type === "food" ? values.ingredients : "",
         allergens: type === "food" ? new FormData(form).getAll("allergen") : [],
-        other: type === "food" && values["has-other"] ? values.other : "" };
+        other: type === "food" && values["has-other"] ? (values.other ?? "").trim() : "" };
+      if (type === "food" && values["has-other"] && !details.other) throw new Error("Enter the other allergen, or clear Other.");
+      if (type === "food" && !publicCircle && values.noAllergensReported === "on") details.noAllergensReported = true;
       const result = await send(context, "distro.contribution", { ...sharedFields(context, id), type, quantity,
         need: need?.id || item?.need || undefined, token: state.route.guestEdit?.token }, details, values.publish === "on");
       let message = item ? "Contribution updated." : "You’re signed up.";
@@ -414,17 +418,24 @@ export function updateDistroInputs(input) {
   const picker = input.closest("[data-allergens]");
   if (!picker) return;
   if (input.name === "has-other") picker.querySelector("[data-other-field]").hidden = !input.checked;
-  const selected = [...picker.querySelectorAll('input[name="allergen"]:checked')].map(node => node.value);
-  if (picker.querySelector('[name="has-other"]').checked) selected.push("Other");
-  picker.querySelector("[data-selected-allergens]").textContent = selected.join(", ");
+  const noKnown = picker.querySelector('[name="noAllergensReported"]');
+  const selectedInputs = [...picker.querySelectorAll('input[name="allergen"]')];
+  const other = picker.querySelector('[name="has-other"]');
+  if (input.name === "noAllergensReported" && input.checked) {
+    selectedInputs.forEach(node => { node.checked = false; });
+    other.checked = false;
+    picker.querySelector("[data-other-field]").hidden = true;
+  } else if ((input.name === "allergen" || input.name === "has-other") && input.checked && noKnown?.checked) {
+    noKnown.checked = false;
+  }
+  const selected = selectedInputs.filter(node => node.checked).map(node => node.value);
+  if (other.checked) selected.push("Other");
+  picker.querySelector("[data-selected-allergens]").textContent = selected.join(", ") || (noKnown?.checked ? "No known allergens reported." : "No allergens selected yet.");
 }
-export function filterDistroAllergens(input, open = true) {
+export function filterDistroAllergens(input) {
   if (input.dataset.distroInput !== "allergens") return;
   const picker = input.closest("[data-allergens]");
   const list = picker.querySelector("[id=distro-allergen-options]");
-  list.hidden = !open;
-  input.setAttribute("aria-expanded", String(open));
-  if (!open) return;
   const query = input.value.trim().toLowerCase();
   const options = [...list.querySelectorAll("[data-allergen-option]")];
   for (const option of options) option.hidden = !option.dataset.allergenOption.includes(query);
