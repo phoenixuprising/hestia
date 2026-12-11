@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderPublic } from "../web/views.mjs";
+import { publicStatusMessage, renderPublic } from "../web/views.mjs";
+
+test("persistent public status copy covers lifecycle and incremental loads", () => {
+  assert.equal(publicStatusMessage({ page: "public", listings: [], loading: true }), "Loading public board…");
+  assert.equal(publicStatusMessage({ page: "public-calendar", listings: [], loading: true, next: "cursor" }), "Loading more public listings…");
+  assert.equal(publicStatusMessage({ page: "public-calendar", listings: [] }), "No public events scheduled.");
+  assert.equal(publicStatusMessage({ page: "public-listing", failure: "unavailable" }), "This public listing is unavailable.");
+  assert.equal(publicStatusMessage({ page: "public", failure: "retryable" }), "Couldn’t load the public board.");
+  assert.equal(publicStatusMessage({ page: "public", listings: [{}, {}] }), "2 public listings loaded.");
+  assert.equal(publicStatusMessage({ page: "public", listings: [{}, {}, {}], addedCount: 1 }), "1 more public listing loaded.");
+});
 
 test("public listing distinguishes unavailable from retryable detail failures", () => {
   const unavailable = renderPublic({ page: "public-listing", listings: [], next: null, loading: false, failure: "unavailable" }, false);
@@ -26,8 +36,10 @@ test("public calendar keeps submitted copy visible while loading or retrying the
     assert.match(html, /Bring a dish/);
     assert.doesNotMatch(html, /Private fixture note|>Load more<|No public events scheduled/);
   }
-  assert.match(loading, /role="status"[^>]*>Loading more public listings/);
-  assert.match(failed, /role="alert">Couldn’t load more public listings/);
+  assert.match(loading, /id="public-loading"[^>]*>Loading more public listings/);
+  assert.doesNotMatch(loading, /id="public-loading"[^>]*role="status"/);
+  assert.match(failed, /<p>Couldn’t load more public listings/);
+  assert.doesNotMatch(failed, /role="alert">Couldn’t load more public listings/);
   assert.match(failed, />Try again</);
 });
 
@@ -41,6 +53,6 @@ test("empty board and calendar use different copy and mark the matching destinat
   assert.match(calendar, /aria-current="page">Public calendar/);
   assert.doesNotMatch(calendar, /No public listings/);
   const failed = renderPublic({ ...state, page: "public-calendar", failure: "retryable" }, false);
-  assert.match(failed, /role="alert">Couldn’t load the public calendar/);
+  assert.match(failed, /<p>Couldn’t load the public calendar/);
   assert.doesNotMatch(failed, /No public events scheduled/);
 });

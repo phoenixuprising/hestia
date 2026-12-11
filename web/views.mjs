@@ -540,12 +540,26 @@ export function renderWorkspace(state, appearance) {
   </div>`;
 }
 
+export function publicStatusMessage({ page, listings = [], loading, failure = "", next, addedCount }) {
+  const detail = page === "public-listing";
+  const calendar = page === "public-calendar";
+  const title = detail ? "public listing" : calendar ? "public calendar" : "public board";
+  if (loading) return next ? "Loading more public listings…" : `Loading ${title}…`;
+  if (failure === "unavailable") return "This public listing is unavailable.";
+  if (failure === "retryable") return next ? "Couldn’t load more public listings." : detail ? "Couldn’t load this public listing." : `Couldn’t load the ${title}.`;
+  if (detail) return "Public listing loaded.";
+  if (addedCount === 0) return next ? "No listings added on this page. More listings are available." : "No more public listings.";
+  if (!listings.length) return calendar ? "No public events scheduled." : "No public listings.";
+  const count = addedCount ?? listings.length;
+  const noun = calendar ? "event" : "listing";
+  return `${count}${addedCount === undefined ? "" : " more"} public ${noun}${count === 1 ? "" : "s"} loaded.${next ? " More listings are available." : ""}`;
+}
+
 export function renderPublic({ page, listings, next, loading, failure = "" }, signedIn) {
   const calendar = page === "public-calendar";
   const detail = page === "public-listing";
   const title = detail ? listings[0]?.title ?? (failure === "unavailable" ? "Listing unavailable" : "Public listing") : calendar ? "Public calendar" : "Public board";
-  const failureCopy = next ? "Couldn’t load more public listings" : detail ? "Couldn’t load this public listing" : `Couldn’t load the ${title.toLowerCase()}`;
-  const loadingCopy = next ? "Loading more public listings…" : `Loading ${title.toLowerCase()}…`;
+  const statusCopy = publicStatusMessage({ page, listings, next, loading, failure }).replace(/\.$/, "");
   const entries = listings.map(listing => {
     const date = listing.date ? fullDate(listing.date) + (listing.time ? " · " + hour(listing.time) + " local time" : "") : "";
     return `<article class="${detail ? "" : "panel detail-panel"}">
@@ -562,12 +576,12 @@ export function renderPublic({ page, listings, next, loading, failure = "" }, si
     </nav>
     <h1>${esc(title)}</h1>
     ${entries ? `<div class="privacy-stack">${entries}</div>` : ""}
-    ${loading ? `<p id="public-loading" role="status" tabindex="-1">${esc(loadingCopy)}</p>` : ""}
+    ${loading ? `<p id="public-loading" tabindex="-1">${esc(statusCopy)}</p>` : ""}
     ${failure === "unavailable" ? `<p>This link doesn’t lead to a current public listing</p>
       <a class="btn btn-outline public-recovery" href="${pageHref({ page: "public" })}">Back to public board</a>` : ""}
-    ${failure === "retryable" ? `<p role="alert">${esc(failureCopy)}</p>
+    ${failure === "retryable" ? `<p>${esc(statusCopy)}</p>
       <button class="btn btn-outline" data-action="more-public">Try again</button>` : ""}
-    ${!listings.length && !failure && !loading ? `<p>${calendar ? "No public events scheduled" : "No public listings"}</p>` : ""}
+    ${!listings.length && !failure && !loading ? `<p>${esc(statusCopy)}</p>` : ""}
     ${next && !loading && !failure ? '<button class="btn btn-outline public-more" data-action="more-public">Load more</button>' : ""}
   </main></div>`;
 }
