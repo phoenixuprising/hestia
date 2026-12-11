@@ -136,7 +136,7 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 }
 .btn { min-height: 38px; }
 .btn:hover, .icon-button:hover { background: var(--surface-hover); }
-.btn:disabled, .icon-button:disabled, .switch:disabled { cursor: wait; }
+.btn:disabled, .icon-button:disabled { cursor: wait; }
 .btn:disabled, .icon-button:disabled { color: var(--muted); background: var(--surface-soft); border-color: var(--control-line); }
 .btn-primary { background: var(--green); border-color: var(--green); color: var(--on-accent); }
 .btn-primary:hover { background: var(--green-dark); border-color: var(--green-dark); }
@@ -309,14 +309,15 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .account-card.settings-account-card .settings-panels > section + section { padding-top: 16px; border-top: 1px solid var(--line); }
 
 .directory-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.utility-card { padding: 17px; display: flex; flex-direction: column; gap: 8px; }
+.utility-card { padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .utility-card h2 { font-size: 1.23rem; }
 .utility-card p { color: var(--muted); font-size: .9rem; }
-.utility-footer { margin-top: auto; padding: 10px 0 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.switch { position: relative; width: 43px; height: 26px; border: 1px solid var(--control-line); border-radius: 14px; background: var(--surface-active); }
-.switch span { position: absolute; top: 3px; left: 3px; background: var(--ink); width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 1px 4px #0002; transition: transform .13s; }
-.switch[aria-checked="true"] { background: var(--green); border-color: var(--green); }
-.switch[aria-checked="true"] span { transform: translateX(17px); background: var(--on-accent); }
+.utility-footer { margin-top: auto; padding: 12px 0 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.utility-status { flex: 1 1 100%; color: var(--muted); font-size: .88rem; }
+.utility-open, .utility-manage { min-height: 44px; }
+.utility-open { display: inline-flex; align-items: center; padding: 0 12px; }
+.utility-manage { margin-inline-start: auto; }
+.utility-manage[aria-disabled="true"] { cursor: wait; }
 
 .account-shell { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 18px; padding: 25px 14px; background: radial-gradient(ellipse at 20% 4%, var(--account-glow), transparent 60%), var(--canvas); }
 .account-card { max-width: 495px; width: 100%; padding: 23px clamp(16px, 4vw, 30px); }
@@ -407,9 +408,8 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 @media (max-width: 460px) {
   .top-actions .btn { padding: 7px 9px; min-height: 37px; }
   .top-actions .invite-button span, .top-actions .new-label { display: none; }
-  .card-grid:not(.directory-grid) { grid-template-columns: 1fr; }
+  .card-grid { grid-template-columns: 1fr; }
   .directory-grid { gap: 8px; }
-  .utility-card { padding: 11px; }
   .aid-card { min-height: 147px; }
   .form-grid { grid-template-columns: 1fr; }
   .search-field input { width: 172px; }
