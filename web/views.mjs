@@ -271,16 +271,53 @@ function filters(state, board = false) {
   </div>`;
 }
 
+export function activityResults(state, records = matchingRecords(state)) {
+  if (records.length) return cardGrid(state, records);
+  const query = state.query.trim();
+  let title;
+  let detail = "";
+  let action = "";
+  if (state.route.page === "utility") {
+    title = query ? "No activities match this search" : "No activities in this utility yet";
+    if (query) action = `<button class="btn btn-outline" data-action="clear-search">Clear search</button>`;
+    else if (state.circle.records.length) action = `<button class="btn btn-outline" data-action="see-all-activities">See all activities</button>`;
+    else action = `<button class="btn btn-outline" data-action="new">New activity</button>`;
+  } else {
+    const hasFilters = Boolean(query) || state.filter !== "all";
+    if (hasFilters) {
+      title = "No activities match these filters";
+      action = `<button class="btn btn-outline" data-action="clear-filters">Clear filters</button>`;
+    } else if (!state.circle.records.length) {
+      title = "No activities yet";
+      detail = "Start an activity to ask for support or offer help to your circle";
+      action = `<button class="btn btn-outline" data-action="new">New activity</button>`;
+    } else if (state.mode === "mine") {
+      title = "You have no signups yet";
+      action = state.circle.records.some(record => record.availability.needsHelp) ?
+        `<button class="btn btn-outline" data-action="browse-open">Browse open needs</button>` :
+        `<button class="btn btn-outline" data-action="show-all">See all activities</button>`;
+    } else {
+      title = "No open needs right now";
+      action = `<button class="btn btn-outline" data-action="show-all">See all activities</button>`;
+    }
+  }
+  return empty("board", title, detail, action);
+}
+
+function activityResultsSection(state) {
+  return `<p id="activity-count" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div id="activity-results">${activityResults(state)}</div>`;
+}
+
 function board(state) {
-  return pageHeading("Aid board", "See where help is needed and keep track of your signups.") + filters(state, true) +
-    `<div id="activity-results">${cardGrid(state, matchingRecords(state))}</div>`;
+  return pageHeading("Aid board", "See where help is needed and keep track of your signups.") + filters(state, true) + activityResultsSection(state);
 }
 
 function utility(state) {
   const plugin = pluginOf(state, state.route.id);
   if (!plugin?.enabled) return empty("grid", "This utility is unavailable.", "Check the utility directory to see what your circle uses.", `<a class="btn btn-outline" href="${workspaceHref(state.circle.id, "directory")}">Utility directory</a>`);
   return pageHeading(plugin.name, plugin.about, "", categoryIcon(plugin, 25)) +
-    filters(state) + `<div id="activity-results">${cardGrid(state, matchingRecords(state), "No " + plugin.name.toLowerCase() + " to show.")}</div>`;
+    filters(state) + activityResultsSection(state);
 }
 
 function calendar(state) {

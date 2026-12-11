@@ -2,7 +2,7 @@ import { request } from "./request.mjs";
 import { pageHref } from "./routes.mjs";
 import { todayIn } from "./common/display.mjs";
 import { demo } from "./config.mjs";
-import { brand, cardGrid, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs"
+import { activityResults, brand, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs"
 import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, publicationForm } from "./dialogs.mjs";
 import { createDistroHandlers, filterDistroAllergens, updateDistroInputs } from "./distro-actions.mjs";
 import { loadDistroPage, renderDistros } from "./distro-views.mjs";
@@ -20,6 +20,7 @@ let working = false;
 let toastTimeout;
 let availabilityRefreshAt = Infinity;
 let refreshingCircle = false;
+let announcementTimer;
 
 const sidebarDestinationKey = "hestia-sidebar-destination";
 const drawerBreakpoint = window.matchMedia("(max-width: 830px)");
@@ -127,6 +128,7 @@ function renderPrivateRoute() {
 }
 
 function render() {
+  clearTimeout(announcementTimer);
   app.innerHTML = state.distroPublic ? `<div class="distro-public-shell">${brand()}<main id="main" tabindex="-1">${renderDistros(state)}</main></div>` : state.publicPage ? renderPublic(state.publicPage, Boolean(state.account)) :
     state.circle ? renderWorkspace(state, window.hestiaAppearance) : renderAccount(state, window.hestiaAppearance);
   const sidebar = document.querySelector("#sidebar");
@@ -170,12 +172,16 @@ async function loadPublicPage() {
 }
 
 function results() {
+  clearTimeout(announcementTimer);
   const grid = document.querySelector("#activity-results");
-  if (grid) {
-    const plugin = state.route.page === "utility" ? pluginOf(state, state.route.id) : null;
-    const empty = plugin && !state.query ? "No " + plugin.name.toLowerCase() + " to show." : undefined;
-    grid.innerHTML = cardGrid(state, matchingRecords(state), empty);
-  }
+  if (!grid) return;
+  const records = matchingRecords(state);
+  grid.innerHTML = activityResults(state, records);
+  const status = document.querySelector("#activity-count");
+  if (status) announcementTimer = setTimeout(() => {
+    const message = records.length + (records.length === 1 ? " activity" : " activities");
+    if (status.isConnected && message !== status.textContent) status.textContent = message;
+  }, 400);
 }
 
 function note(message, error = false) {
@@ -354,6 +360,24 @@ function inviteCode(value) {
 }
 
 const distroHandlers = createDistroHandlers({ state, request, change, render, navigate, selectCircle, showModal, closeModal, note, run });
+function updateBoardMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll('[data-action="board-mode"]').forEach(control => control.setAttribute("aria-pressed", String(control.dataset.id === mode)));
+  results();
+  document.querySelector('[data-action="board-mode"][data-id="' + mode + '"]')?.focus();
+}
+
+function resetActivitySearch(clearFilter) {
+  state.query = "";
+  if (clearFilter) state.filter = "all";
+  const search = document.querySelector('[data-filter="query"]');
+  const utility = document.querySelector('[data-filter="plugin"]');
+  if (search) search.value = "";
+  if (clearFilter && utility) utility.value = "all";
+  results();
+  search?.focus();
+}
+
 const actions = {
   "menu-close": () => closeMenu(true),
   ...distroHandlers.action,
@@ -422,9 +446,26 @@ const actions = {
     }, button);
   },
   "board-mode"(button) {
-    state.mode = button.dataset.id;
-    render();
-    document.querySelector('[data-action="board-mode"][aria-pressed="true"]')?.focus();
+    updateBoardMode(button.dataset.id);
+  },
+  "clear-filters"() {
+    resetActivitySearch(true);
+  },
+  "clear-search"() {
+    resetActivitySearch(false);
+  },
+  "show-all"() {
+    updateBoardMode("all");
+  },
+  "browse-open"() {
+    updateBoardMode("open");
+  },
+  "see-all-activities"() {
+    state.query = "";
+    state.filter = "all";
+    state.mode = "all";
+    navigate({ page: "board", circleId: state.circle.id });
+    document.querySelector('[data-action="board-mode"][data-id="all"]')?.focus();
   },
   "calendar-prev": () => selectedDate(-1),
   "calendar-next": () => selectedDate(1),
