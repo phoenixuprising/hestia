@@ -456,12 +456,13 @@ function detail(state) {
 
 function directory(state) {
   const { canManage } = state.circle;
-  return pageHeading("Utility directory", "Choose the tools your circle uses on its board and calendar.") +
+  return pageHeading("Utility directory", "Browse tools for your circle. Organizers can change which tools everyone can use.") +
     `<div class="card-grid directory-grid">${state.circle.plugins.filter(plugin => !demo || plugin.id !== "distros").map(plugin => `<article class="panel utility-card">
       ${categoryIcon(plugin, 24)}<h2>${esc(plugin.name)}</h2><p>${esc(plugin.about)}</p>
       <div class="utility-footer">
-        ${plugin.enabled ? `<a class="text-link" href="${appUrl(state, plugin.id)}">Open utility</a>` : '<span class="quiet">Disabled</span>'}
-        ${canManage ? `<button class="switch" type="button" role="switch" aria-checked="${plugin.enabled}" aria-label="${esc(plugin.name)}" data-action="toggle-plugin" data-id="${esc(plugin.id)}"><span></span></button>` : ""}
+        <span class="utility-status">${plugin.enabled ? "Enabled for this circle" : "Disabled for this circle"}</span>
+        ${plugin.enabled ? `<a class="text-link utility-open" href="${appUrl(state, plugin.id)}">Open ${esc(plugin.name)}</a>` : ""}
+        ${canManage ? `<button class="btn btn-outline utility-manage" type="button" aria-label="${plugin.enabled ? "Disable" : "Enable"} for this circle: ${esc(plugin.name)}" data-action="toggle-plugin" data-id="${esc(plugin.id)}">${plugin.enabled ? "Disable" : "Enable"} for this circle</button>` : ""}
       </div>
     </article>`).join("")}</div>`;
 }

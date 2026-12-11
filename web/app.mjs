@@ -495,12 +495,23 @@ const actions = {
   "toggle-plugin"(button) {
     run(async () => {
       const plugin = pluginOf(state, button.dataset.id);
-      await change("plugin.set", { plugin: plugin.id, enabled: !plugin.enabled });
-      if (state.filter === plugin.id) state.filter = "all";
-      render();
-      document.querySelector('[data-action="toggle-plugin"][data-id="' + CSS.escape(plugin.id) + '"]')?.focus();
-      note(plugin.name + (plugin.enabled ? " disabled." : " enabled."));
-    }, button);
+      const circleId = state.circle.id;
+      const route = state.route;
+      button.setAttribute("aria-disabled", "true");
+      try {
+        const { circle } = await request(pathFor("change"), { operation: "plugin.set", plugin: plugin.id, enabled: !plugin.enabled });
+        if (state.circle?.id !== circleId) return;
+        updateCircle(circle);
+        if (state.filter === plugin.id) state.filter = "all";
+        if (state.route !== route) return;
+        const restoreFocus = document.activeElement === button;
+        render();
+        if (restoreFocus) document.querySelector('[data-action="toggle-plugin"][data-id="' + CSS.escape(plugin.id) + '"]')?.focus();
+        note(plugin.name + (plugin.enabled ? " disabled for this circle." : " enabled for this circle."));
+      } finally {
+        button.removeAttribute("aria-disabled");
+      }
+    });
   },
   "remove-record"(button) {
     const record = recordOf(state, button.dataset.id);
