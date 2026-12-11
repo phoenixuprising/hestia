@@ -2,7 +2,7 @@ import { request } from "./request.mjs";
 import { pageHref } from "./routes.mjs";
 import { todayIn } from "./common/display.mjs";
 import { demo } from "./config.mjs";
-import { brand, cardGrid, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs"
+import { activityResults, brand, circleToday, matchingRecords, pluginOf, recordOf, renderAccount, renderPublic, renderWorkspace } from "./views.mjs"
 import { acceptInvite, activityForm, chooseUtility, circleForm, confirmRemoval, inviteForm, inviteLink, pledgeForm, publicationForm } from "./dialogs.mjs";
 import { createDistroHandlers, filterDistroAllergens, updateDistroInputs } from "./distro-actions.mjs";
 import { loadDistroPage, renderDistros } from "./distro-views.mjs";
@@ -21,6 +21,21 @@ let working = false;
 let toastTimeout;
 let availabilityRefreshAt = Infinity;
 let refreshingCircle = false;
+let announcementTimer;
+
+const sidebarDestinationKey = "hestia-sidebar-destination";
+const drawerBreakpoint = window.matchMedia("(max-width: 830px)");
+let demoDrawerDestination;
+
+function consumeDrawerDestination() {
+  try {
+    const destination = sessionStorage.getItem(sidebarDestinationKey);
+    sessionStorage.removeItem(sidebarDestinationKey);
+    return destination === location.href;
+  } catch {
+    return false;
+  }
+}
 
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.has("invite")) {
@@ -69,7 +84,7 @@ function currentRoute() {
   return { page: valid ? page : "overview", id };
 }
 
-function handleRoute(route = currentRoute()) {
+async function handleRoute(route = currentRoute(), focusDestination = false) {
   const previous = state.route;
   const { page, id } = route;
   const publicDistro = page === "public-distro";
@@ -85,18 +100,24 @@ function handleRoute(route = currentRoute()) {
   }
   closeMenu();
   closeModal();
-  if (publicDistro) return loadPublicDistro();
-  if (publicRoute) return loadPublicPage();
+  const destination = state.route;
   const circleId = route.circleId ?? preferredCircleId();
-  if (state.account && circleId && state.circle?.id !== circleId) return loadWorkspace(state.route, circleId);
-  return renderPrivateRoute();
+  if (publicDistro) await loadPublicDistro();
+  else if (publicRoute) await loadPublicPage();
+  else if (state.account && circleId && state.circle?.id !== circleId) await loadWorkspace(destination, circleId);
+  else await renderPrivateRoute();
+  if (focusDestination && state.route === destination && !drawerOpen() && !modal.open) {
+    const target = document.querySelector("#user-settings-heading") ?? document.querySelector("#main");
+    if (target && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target?.focus();
+  }
 }
 
-function navigate(route) {
+function navigate(route, focusDestination = false) {
   const href = pageHref(route);
   const current = demo ? location.hash : location.pathname + location.search + location.hash;
   if (current !== href) history.pushState({ route }, "", href);
-  return handleRoute(route);
+  return handleRoute(route, focusDestination);
 }
 
 function renderPrivateRoute() {
@@ -108,9 +129,16 @@ function renderPrivateRoute() {
 }
 
 function render() {
+  clearTimeout(announcementTimer);
   calendarStatus.textContent = "";
   app.innerHTML = state.distroPublic ? `<div class="distro-public-shell">${brand()}<main id="main" tabindex="-1">${renderDistros(state)}</main></div>` : state.publicPage ? renderPublic(state.publicPage, Boolean(state.account)) :
     state.circle ? renderWorkspace(state, window.hestiaAppearance) : renderAccount(state, window.hestiaAppearance);
+  const sidebar = document.querySelector("#sidebar");
+  if (drawerOpen() && drawerBreakpoint.matches && sidebar) openMenu();
+  else {
+    closeMenu();
+    if (sidebar) sidebar.inert = drawerBreakpoint.matches;
+  }
 }
 
 async function loadPublicDistro() {
@@ -146,12 +174,16 @@ async function loadPublicPage() {
 }
 
 function results() {
+  clearTimeout(announcementTimer);
   const grid = document.querySelector("#activity-results");
-  if (grid) {
-    const plugin = state.route.page === "utility" ? pluginOf(state, state.route.id) : null;
-    const empty = plugin && !state.query ? "No " + plugin.name.toLowerCase() + " to show." : undefined;
-    grid.innerHTML = cardGrid(state, matchingRecords(state), empty);
-  }
+  if (!grid) return;
+  const records = matchingRecords(state);
+  grid.innerHTML = activityResults(state, records);
+  const status = document.querySelector("#activity-count");
+  if (status) announcementTimer = setTimeout(() => {
+    const message = records.length + (records.length === 1 ? " activity" : " activities");
+    if (status.isConnected && message !== status.textContent) status.textContent = message;
+  }, 400);
 }
 
 function note(message, error = false) {
@@ -162,16 +194,56 @@ function note(message, error = false) {
   toastTimeout = setTimeout(() => { toast.hidden = true; }, 3800);
 }
 
-function closeMenu() {
-  document.body.classList.remove("drawer-open");
-  document.querySelector(".menu-toggle")?.setAttribute("aria-expanded", "false");
+function drawerOpen() {
+  return document.body.classList.contains("drawer-open");
 }
 
-function toggleMenu() {
-  const open = document.body.classList.toggle("drawer-open");
+function setDrawerOpen(open) {
+  document.body.classList.toggle("drawer-open", open);
   const toggle = document.querySelector(".menu-toggle");
   toggle?.setAttribute("aria-expanded", String(open));
   toggle?.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+  const sidebar = document.querySelector("#sidebar");
+  if (sidebar) sidebar.inert = !open && drawerBreakpoint.matches;
+  if (open) {
+    sidebar?.setAttribute("role", "dialog");
+    sidebar?.setAttribute("aria-modal", "true");
+  } else {
+    sidebar?.removeAttribute("role");
+    sidebar?.removeAttribute("aria-modal");
+  }
+  for (const element of document.querySelectorAll(".workspace, .skip, .public-help")) element.inert = open;
+}
+
+function closeMenu(restore = false) {
+  if (!drawerOpen()) return;
+  setDrawerOpen(false);
+  if (restore) document.querySelector(".menu-toggle")?.focus();
+}
+
+function openMenu() {
+  setDrawerOpen(true);
+  if (!modal.open) document.querySelector(".drawer-close")?.focus();
+}
+
+function toggleMenu() {
+  if (drawerOpen()) closeMenu(true);
+  else if (drawerBreakpoint.matches) openMenu();
+}
+
+function drawerTab(event) {
+  const sidebar = document.querySelector("#sidebar");
+  const items = [...sidebar.querySelectorAll("a[href], button:enabled, summary")].filter(item =>
+    !item.matches("details:not([open]) > :not(summary), details:not([open]) > :not(summary) *") &&
+    item.getClientRects().length && getComputedStyle(item).visibility === "visible"
+  );
+  const first = items[0];
+  const last = items.at(-1);
+  const active = document.activeElement;
+  if (!sidebar.contains(active) || active === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+  }
 }
 
 function showModal(markup) {
@@ -184,7 +256,7 @@ function closeModal() {
   if (modal.open) modal.close();
 }
 
-async function selectCircle(id, reset = true, expectedRoute) {
+async function selectCircle(id, reset = true, expectedRoute, focusDestination = false) {
   const circle = id ? await request("/api/circles/" + encodeURIComponent(id)) : null;
   if (expectedRoute && state.route !== expectedRoute) return;
   updateCircle(circle);
@@ -192,7 +264,7 @@ async function selectCircle(id, reset = true, expectedRoute) {
   state.filter = "all";
   state.month = "";
   state.day = "";
-  if (reset) return navigate({ page: "overview", circleId: id });
+  if (reset) return navigate({ page: "overview", circleId: id }, focusDestination);
 }
 
 function preferredCircleId() {
@@ -215,7 +287,7 @@ async function loadWorkspace(route, circleId) {
 
 async function fillFromSession(session, initial = false) {
   applySession(session);
-  if (initial) await handleRoute();
+  if (initial) await handleRoute(currentRoute(), !demo && consumeDrawerDestination());
   else await selectCircle(session.selectedCircle ?? preferredCircleId());
   if (state.account && state.inviteCode && !demo) showModal(acceptInvite(state.inviteCode));
 }
@@ -296,7 +368,26 @@ function inviteCode(value) {
 }
 
 const distroHandlers = createDistroHandlers({ state, request, change, render, navigate, selectCircle, showModal, closeModal, note, run });
+function updateBoardMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll('[data-action="board-mode"]').forEach(control => control.setAttribute("aria-pressed", String(control.dataset.id === mode)));
+  results();
+  document.querySelector('[data-action="board-mode"][data-id="' + mode + '"]')?.focus();
+}
+
+function resetActivitySearch(clearFilter) {
+  state.query = "";
+  if (clearFilter) state.filter = "all";
+  const search = document.querySelector('[data-filter="query"]');
+  const utility = document.querySelector('[data-filter="plugin"]');
+  if (search) search.value = "";
+  if (clearFilter && utility) utility.value = "all";
+  results();
+  search?.focus();
+}
+
 const actions = {
+  "menu-close": () => closeMenu(true),
   ...distroHandlers.action,
   menu: toggleMenu,
   close: closeModal,
@@ -363,9 +454,26 @@ const actions = {
     }, button);
   },
   "board-mode"(button) {
-    state.mode = button.dataset.id;
-    render();
-    document.querySelector('[data-action="board-mode"][aria-pressed="true"]')?.focus();
+    updateBoardMode(button.dataset.id);
+  },
+  "clear-filters"() {
+    resetActivitySearch(true);
+  },
+  "clear-search"() {
+    resetActivitySearch(false);
+  },
+  "show-all"() {
+    updateBoardMode("all");
+  },
+  "browse-open"() {
+    updateBoardMode("open");
+  },
+  "see-all-activities"() {
+    state.query = "";
+    state.filter = "all";
+    state.mode = "all";
+    navigate({ page: "board", circleId: state.circle.id });
+    document.querySelector('[data-action="board-mode"][data-id="all"]')?.focus();
   },
   "calendar-prev": () => selectedDate(-1),
   "calendar-next": () => selectedDate(1),
@@ -418,10 +526,7 @@ const actions = {
     showModal(confirmRemoval("invite", button.dataset.id, "Revoke this invitation?", "The unused link will stop working.", "Revoke invitation"));
   },
   "switch-circle"(button) {
-    run(async () => {
-      await selectCircle(button.dataset.id);
-      closeMenu();
-    }, button);
+    run(() => selectCircle(button.dataset.id, true, undefined, drawerOpen()), button);
   },
   "create-circle": () => showModal(circleForm()),
   "edit-circle": () => showModal(circleForm(state.circle)),
@@ -546,6 +651,19 @@ document.addEventListener("click", event => {
   if (button && Object.hasOwn(actions, button.dataset.action)) {
     actions[button.dataset.action](button);
   }
+  const sidebarLink = event.target.closest("#sidebar a[href]");
+  if (sidebarLink && drawerOpen() && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+    if (demo) {
+      if (sidebarLink.href === location.href) {
+        event.preventDefault();
+        return handleRoute(currentRoute(), true);
+      }
+      demoDrawerDestination = sidebarLink.href;
+    } else {
+      try { sessionStorage.setItem(sidebarDestinationKey, sidebarLink.href); } catch {}
+      closeMenu();
+    }
+  }
   if (!event.target.closest(".circle-picker")) document.querySelector(".circle-picker[open]")?.removeAttribute("open");
   if (event.target.closest('a[href^="#/"]')) {
     closeMenu();
@@ -594,6 +712,14 @@ document.addEventListener("focusout", event => {
   if (picker && !picker.contains(event.relatedTarget)) filterDistroAllergens(picker.querySelector('[name="allergen-filter"]'), false);
 });
 document.addEventListener("keydown", event => {
+  if (drawerOpen() && !modal.open) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (event.key === "Tab") drawerTab(event);
+  }
   const picker = event.target.closest("[data-allergens]");
   if (picker) {
     const search = picker.querySelector('[name="allergen-filter"]');
@@ -610,13 +736,31 @@ document.addEventListener("keydown", event => {
       return;
     }
   }
-  if (event.key === "Escape") closeMenu();
 });
 modal.addEventListener("click", event => {
   if (event.target === modal) closeModal();
 });
+drawerBreakpoint.addEventListener("change", event => {
+  const sidebar = document.querySelector("#sidebar");
+  if (!sidebar) return;
+  if (event.matches) {
+    const hadFocus = sidebar.contains(document.activeElement);
+    sidebar.inert = true;
+    if (hadFocus) document.querySelector(".menu-toggle")?.focus();
+  } else {
+    const wasOpen = drawerOpen();
+    closeMenu();
+    sidebar.inert = false;
+    const active = document.activeElement;
+    if (wasOpen && !modal.open && (!sidebar.contains(active) || active.matches(".drawer-close"))) {
+      (sidebar.querySelector('[aria-current="page"]') ?? sidebar.querySelector(".brand"))?.focus();
+    }
+  }
+});
 if (demo) window.addEventListener("hashchange", () => {
-  if (location.hash !== "#main") handleRoute();
+  const focusDestination = demoDrawerDestination === location.href;
+  demoDrawerDestination = undefined;
+  if (location.hash !== "#main") handleRoute(currentRoute(), focusDestination);
 });
 else window.addEventListener("popstate", () => {
   if (location.hash !== "#main") handleRoute();

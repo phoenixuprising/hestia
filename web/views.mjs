@@ -56,7 +56,7 @@ function sidebar(state) {
   const currentActivity = route.page === "activity" ? recordOf(state, route.id) : null;
   const utilityId = currentActivity?.plugin ?? (route.page === "distros" ? "distros" : route.page === "utility" ? route.id : "");
   return `<aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
-    ${brand(circle.id)}
+    <div class="sidebar-brand-row">${brand(circle.id)}<button class="icon-button drawer-close" data-action="menu-close" aria-label="Close navigation">${icon("close", 17)}</button></div>
     <details class="circle-picker">
       <summary aria-label="Switch circles" class="circle-summary">
         ${avatar(circle.name, "circle-avatar")}
@@ -204,7 +204,7 @@ function scheduleRow(state, item) {
 }
 
 function overview(state) {
-  const { circle, account } = state;
+  const { circle } = state;
   const today = circleToday(state);
   const needs = circle.records.filter(record => record.availability.needsHelp).slice(0, 4);
   const seen = new Set();
@@ -213,28 +213,23 @@ function overview(state) {
     seen.add(item.record.id);
     return true;
   }).slice(0, 3);
-  const firstName = account.name.trim().split(/\s+/)[0];
-  return `<section class="hero">
-    <div class="hero-content">
-      <h1>Welcome, ${esc(firstName)}.</h1>
-      <p>Find a way to help or ask your<br class="hero-break"> circle for support.</p>
-      <a class="btn btn-cream" href="${workspaceHref(state.circle.id, "board")}">${icon("board", 17)} Explore the aid board</a>
+  const lead = needs[0];
+  const remaining = needs.slice(1);
+  const scheduleSection = `<section class="overview-schedule" aria-labelledby="coming-heading">
+    <div class="section-heading"><h2 id="coming-heading">Coming up</h2></div>
+    <div class="panel coming-panel">
+      ${coming.length ? `<ol class="schedule-list">${coming.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">No upcoming activities are scheduled.</p>'}
+      <a class="panel-link" href="${workspaceHref(circle.id, "calendar")}">View calendar</a>
     </div>
-  </section>
+  </section>`;
+  const needsSection = `<section class="needs overview-lead" aria-labelledby="needs-heading">
+    <div class="section-heading"><h2 id="needs-heading">Needs a hand</h2><a class="text-link" href="${workspaceHref(circle.id, "board")}">Aid board</a></div>
+    ${lead ? cardGrid(state, [lead]) : empty("hand", "No open requests.", "Ask for support or offer help by starting an activity.", `<button class="btn btn-outline" data-action="new">${icon("plus", 17)} New activity</button>`)}
+  </section>`;
+  return `<header class="overview-heading"><h1>${esc(circle.name)}</h1><p>A place to ask, offer, and show up for one another.</p></header>
   <div class="overview-grid">
-    <section class="needs" aria-labelledby="needs-heading">
-      <div class="section-heading"><h2 id="needs-heading">Needs a hand</h2><a class="text-link" href="${workspaceHref(state.circle.id, "board")}">View all activities</a></div>
-      ${needs.length ? cardGrid(state, needs) : empty("hand", "Everything is covered for now.", "Ask for support or offer help by starting an activity.", `<button class="btn btn-outline" data-action="new">${icon("plus", 17)} New activity</button>`)}
-    </section>
-    <aside class="overview-side">
-      <section aria-labelledby="coming-heading">
-        <div class="section-heading"><h2 id="coming-heading">Coming up</h2>${icon("calendar", 21)}</div>
-        <div class="panel coming-panel">
-          ${coming.length ? `<ol class="schedule-list">${coming.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Scheduled activities will appear here.</p>'}
-          <a class="panel-link" href="${workspaceHref(state.circle.id, "calendar")}">View calendar</a>
-        </div>
-      </section>
-    </aside>
+    ${!lead && coming.length ? scheduleSection + needsSection : needsSection + scheduleSection}
+    ${remaining.length ? `<section class="needs overview-more" aria-labelledby="more-heading"><div class="section-heading"><h2 id="more-heading">More ways to help</h2></div>${cardGrid(state, remaining)}</section>` : ""}
   </div>`;
 }
 
@@ -271,16 +266,53 @@ function filters(state, board = false) {
   </div>`;
 }
 
+export function activityResults(state, records = matchingRecords(state)) {
+  if (records.length) return cardGrid(state, records);
+  const query = state.query.trim();
+  let title;
+  let detail = "";
+  let action = "";
+  if (state.route.page === "utility") {
+    title = query ? "No activities match this search" : "No activities in this utility yet";
+    if (query) action = `<button class="btn btn-outline" data-action="clear-search">Clear search</button>`;
+    else if (state.circle.records.length) action = `<button class="btn btn-outline" data-action="see-all-activities">See all activities</button>`;
+    else action = `<button class="btn btn-outline" data-action="new">New activity</button>`;
+  } else {
+    const hasFilters = Boolean(query) || state.filter !== "all";
+    if (hasFilters) {
+      title = "No activities match these filters";
+      action = `<button class="btn btn-outline" data-action="clear-filters">Clear filters</button>`;
+    } else if (!state.circle.records.length) {
+      title = "No activities yet";
+      detail = "Start an activity to ask for support or offer help to your circle";
+      action = `<button class="btn btn-outline" data-action="new">New activity</button>`;
+    } else if (state.mode === "mine") {
+      title = "You have no signups yet";
+      action = state.circle.records.some(record => record.availability.needsHelp) ?
+        `<button class="btn btn-outline" data-action="browse-open">Browse open needs</button>` :
+        `<button class="btn btn-outline" data-action="show-all">See all activities</button>`;
+    } else {
+      title = "No open needs right now";
+      action = `<button class="btn btn-outline" data-action="show-all">See all activities</button>`;
+    }
+  }
+  return empty("board", title, detail, action);
+}
+
+function activityResultsSection(state) {
+  return `<p id="activity-count" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div id="activity-results">${activityResults(state)}</div>`;
+}
+
 function board(state) {
-  return pageHeading("Aid board", "See where help is needed and keep track of your signups.") + filters(state, true) +
-    `<div id="activity-results">${cardGrid(state, matchingRecords(state))}</div>`;
+  return pageHeading("Aid board", "See where help is needed and keep track of your signups.") + filters(state, true) + activityResultsSection(state);
 }
 
 function utility(state) {
   const plugin = pluginOf(state, state.route.id);
   if (!plugin?.enabled) return empty("grid", "This utility is unavailable.", "Check the utility directory to see what your circle uses.", `<a class="btn btn-outline" href="${workspaceHref(state.circle.id, "directory")}">Utility directory</a>`);
   return pageHeading(plugin.name, plugin.about, "", categoryIcon(plugin, 25)) +
-    filters(state) + `<div id="activity-results">${cardGrid(state, matchingRecords(state), "No " + plugin.name.toLowerCase() + " to show.")}</div>`;
+    filters(state) + activityResultsSection(state);
 }
 
 function calendar(state) {
@@ -495,7 +527,7 @@ export function renderSettingsContent(appearance, account) {
       ${account ? `<section class="panel detail-panel"><h2>Edit profile</h2>
         <form data-form="profile" class="form-stack">
           <label class="field"><span>Display name</span><input name="name" aria-describedby="profile-name-hint" value="${esc(account.name)}" maxlength="60" autocomplete="nickname" required></label><p class="quiet field-hint" id="profile-name-hint">Shown to fellow circle members</p>
-          <label class="field"><span>Username</span><input class="readonly-field" aria-describedby="profile-username-hint" value="${esc(account.handle)}" readonly></label><p class="quiet field-hint" id="profile-username-hint">Read-only</p>
+          <dl class="username-display"><dt>Username</dt><dd>${esc(account.handle)} <span class="quiet">Read-only</span></dd></dl>
           <p class="form-error" role="alert" hidden></p>
           <div><button class="btn btn-primary" type="submit">Save profile</button></div>
         </form>

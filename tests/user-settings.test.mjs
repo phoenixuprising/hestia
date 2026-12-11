@@ -19,8 +19,10 @@ test("settings content combines browser preferences and an inline profile form",
   assert.match(html, /name="name"[^>]*required/);
   assert.match(html, /<span>Display name<\/span><input name="name" aria-describedby="profile-name-hint"/);
   assert.match(html, /id="profile-name-hint">Shown to fellow circle members<\/p>/);
-  assert.match(html, /<span>Username<\/span><input class="readonly-field" aria-describedby="profile-username-hint" value="rowan" readonly>/);
-  assert.match(html, /id="profile-username-hint">Read-only<\/p>/);
+  assert.match(html, /<dl class="username-display"><dt>Username<\/dt><dd>rowan <span class="quiet">Read-only<\/span><\/dd><\/dl>/);
+  assert.doesNotMatch(html, /readonly-field|profile-username-hint|<input[^>]*value="rowan"/);
+  assert.ok(html.indexOf('name="name"') < html.indexOf('<dl class="username-display">'));
+  assert.ok(html.indexOf('<dl class="username-display">') < html.indexOf('>Save profile</button>'));
   assert.match(html, /data-form="profile"/);
   assert.doesNotMatch(html, /encryption-key|name="password"/);
 });
