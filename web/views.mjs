@@ -20,8 +20,8 @@ const shortDate = date => dateFormat(date, { month: "short", day: "numeric" });
 const fullDate = date => dateFormat(date, { weekday: "long", month: "long", day: "numeric" });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const amount = cents => usd.format(cents / 100);
-const timestamp = (time, zone) => new Intl.DateTimeFormat(undefined, {
-  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone
+export const timestamp = (time, zone, options = {}) => new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone, ...options
 }).format(new Date(time));
 
 function hour(time) {
@@ -585,7 +585,10 @@ export function renderAccount(state, appearance) {
     <h1>${setup ? "Set up Hestia" : register ? "Join a circle" : "Welcome back"}</h1>
     <p>${info}</p>
     <form data-form="auth" data-mode="${mode}" class="form-stack">
-      ${setup || register ? `<label class="field"><span>${setup ? "Setup code" : "Invitation code"}</span><input name="code" autocomplete="off" required value="${register ? esc(state.inviteCode) : ""}"></label>` : ""}
+      ${setup ? '<label class="field"><span>Setup code</span><input name="code" autocomplete="off" required value=""></label>' : ""}
+      ${register ? `<label class="field"><span id="registration-invite-label">Invite link or code</span>
+        <input name="code" aria-labelledby="registration-invite-label" aria-describedby="registration-invite-hint" autocomplete="off" required value="${esc(state.inviteCode)}">
+        <small id="registration-invite-hint">Paste the full invitation link or enter its code.</small></label>` : ""}
       ${setup || register ? '<label class="field"><span>Display name</span><input name="name" required maxlength="60" autocomplete="nickname"></label>' : ""}
       <label class="field"><span>Username</span><input name="handle" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       <label class="field"><span>Password</span><input name="password" type="password" required ${setup || register ? 'minlength="12"' : ""} maxlength="128" autocomplete="${setup || register ? "new-password" : "current-password"}"></label>

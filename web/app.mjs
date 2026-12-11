@@ -610,9 +610,9 @@ const forms = {
     note("Circle updated.");
   },
   async invite(_form, values) {
-    const { code } = await circleSetting("invite", { role: values.role });
+    const result = await circleSetting("invite", { role: values.role });
     render();
-    showModal(inviteLink(code));
+    showModal(inviteLink(result.code, { role: values.role, expiresAt: result.expiresAt, timeZone: state.circle.timeZone }));
   },
   async "accept-invite"(_form, values) {
     const result = await request("/api/accept-invite", { code: inviteCode(values.code) });

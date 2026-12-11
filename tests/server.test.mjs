@@ -157,6 +157,14 @@ test("circle access, commitments, installed plugins, and persisted private activ
   assert.deepEqual(seededCircle.members, fixture.members);
   assert.deepEqual(seededCircle.records.find(record => record.id === drill.id).progress.loan, ownerLoan);
   assert.deepEqual(seededCircle.records.find(record => record.id === ladder.id).progress.loan, ladder.progress.loan);
+  const expiredOrganizerInvite = await api(sampleRoute + "/invite", { cookie: owner, body: { role: "organizer" } });
+  const expiredOrganizerId = expiredOrganizerInvite.circle.invites.find(item => item.role === "organizer").id;
+  await exec("bundle", ["exec", "ruby", "-r", "./config/environment", "-e",
+    'Database.write { |db| db.execute("UPDATE invites SET expires_at=? WHERE id=?", [0, ARGV.fetch(0)]) }', expiredOrganizerId], { env: database.env });
+  await api("register", { body: { code: expiredOrganizerInvite.code, handle: "expiredorganizer", name: "Fixture", password }, status: 400 });
+  const organizerInvite = await api(sampleRoute + "/invite", { cookie: owner, body: { role: "organizer" } });
+  const organizerJoin = await api("register", { body: { code: organizerInvite.code, handle: "sampleorganizer", name: "Sample Organizer", password } });
+  assert.equal((await api(sampleRoute, { cookie: organizerJoin.cookie })).role, "organizer");
   await api(sampleRoute + "/change", { cookie: owner,
     body: { operation: "loan.return", id: drill.id, loanId: ownerLoan.id } });
   assert.equal((await api(sampleRoute, { cookie: owner })).records.find(record => record.id === drill.id).progress.loan, null);
@@ -167,9 +175,13 @@ test("circle access, commitments, installed plugins, and persisted private activ
   await api(base + "/invite", { cookie: owner, body: { role: "member" }, site: "http://example.org", status: 403 });
   const invite = await api(base + "/invite", { cookie: owner, body: { role: "member" } });
   assert.match(invite.code, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(invite.expiresAt, invite.circle.invites.find(item => item.role === "member")?.expiresAt);
   const register = { code: invite.code, handle: "mara", name: "Mara Fixture", password };
   const joined = await api("register", { body: register });
   const member = joined.cookie;
+  const revocableInvite = await api(base + "/invite", { cookie: owner, body: { role: "member" } });
+  const revokeRoute = base + "/revoke-invite/" + revocableInvite.circle.invites.find(item => item.role === "member").id;
+  await api(revokeRoute, { cookie: member, body: {}, status: 403 });
   await api("account-encryption-key", { cookie: member, body: { publicKey: "obsolete" }, status: 404 });
   await api("profile", { body: { name: "Mara Updated" }, status: 401 });
   await api("profile", { cookie: member, body: { name: "Mara Updated" }, site: "http://example.org", status: 403 });
@@ -331,10 +343,12 @@ test("circle access, commitments, installed plugins, and persisted private activ
   await start();
   const ownerCircle = await api(base, { cookie: owner });
   assert.equal(ownerCircle.records.find(item => item.id === privateActivity.id).description, clear);
-  const preRemoval = await api(base + "/invite", { cookie: owner, body: { role: "member" } });
-  await api(base + "/revoke-invite/" + preRemoval.circle.invites[0].id, { cookie: owner, body: { rotation: {} }, status: 400 });
+  await api(revokeRoute, { cookie: owner, body: { rotation: {} }, status: 400 });
+  await api(revokeRoute, { cookie: owner, body: {} });
+  await api("register", { body: { code: revocableInvite.code, handle: "revokedinvite", name: "Fixture", password }, status: 400 });
+  const outstandingInvite = await api(base + "/invite", { cookie: owner, body: { role: "member" } });
   await api(base + "/remove-member/" + joined.account.id, { cookie: owner, body: {} });
-  await api("register", { body: { code: preRemoval.code, handle: "revokedinvite", name: "Fixture", password }, status: 400 });
+  await api("register", { body: { code: outstandingInvite.code, handle: "removedinvite", name: "Fixture", password }, status: 400 });
   await save("events", "After membership removal", { date: "2026-12-10", capacity: "2" });
   await api(base, { cookie: member, status: 404 });
   assert.equal((await api(base, { cookie: owner })).records.find(record => record.id === shift.id).progress.count, 0);

@@ -1,7 +1,7 @@
 import { pageHref, workspaceHref } from "./routes.mjs";
 import { demo } from "./config.mjs";
 import { icon } from "./icons.mjs";
-import { circleToday, esc } from "./views.mjs";
+import { circleToday, esc, timestamp } from "./views.mjs";
 
 export function frame(title, body, description = "") {
   return `<div class="dialog-header"><div><h2 id="dialog-title">${esc(title)}</h2>
@@ -99,25 +99,28 @@ export function inviteForm() {
   if (demo) return frame("Invite to a circle",
     '<p class="quiet">The demo has sample members. A self-hosted circle can create single-use invite links for members and co-organizers.</p><div class="dialog-actions"><button class="btn btn-primary" data-action="close">Done</button></div>');
   return frame("Invite to a circle", `<form data-form="invite" class="form-stack">
-    <label class="field"><span>Role</span><span class="select-wrap"><select name="role">
+    <div class="form-grid"><section id="member-role-guide"><strong>Member</strong><p class="quiet">View and contribute to private circle activities.</p></section>
+    <section id="organizer-role-guide"><strong>Organizer</strong><p class="quiet">Can also manage this circle’s membership, invites, settings and utilities, and publish public copies. This role applies only to this circle.</p></section></div>
+    <label class="field"><span>Role</span><span class="select-wrap"><select name="role" aria-describedby="member-role-guide organizer-role-guide">
       <option value="member">Member</option><option value="organizer">Organizer</option>
     </select>${icon("chevron", 16)}</span></label>
     ${finish("Create invite link")}
   </form>`, "The link works once and expires in three days.");
 }
 
-export function inviteLink(code) {
+export function inviteLink(code, { role, expiresAt, timeZone }) {
   const url = location.origin + "/#invite=" + encodeURIComponent(code);
-  return frame("Invitation ready", `<label class="field"><span>Invite link</span>
-    <input id="invite-link" value="${esc(url)}" readonly></label>
+  return frame("Invitation ready", `<div class="form-stack"><p><strong>${esc(role === "organizer" ? "Organizer" : "Member")}</strong> invitation</p>
+    <p>Expires ${esc(timestamp(expiresAt, timeZone, { year: "numeric" }))} (${esc(timeZone)}). It stops working after someone joins.</p>
+    <p class="quiet">Share privately with the person you’re inviting. Anyone with this link can use it once before it expires.</p>
+    <div class="field"><label for="invite-link">Invite link</label><input id="invite-link" value="${esc(url)}" readonly></div>
     <div class="dialog-actions"><button class="btn btn-outline" data-action="close">Done</button>
-    <button class="btn btn-primary" data-action="copy-invite">${icon("copy", 17)} Copy link</button></div>`,
-    "Share the link privately with the person you’re inviting.");
+    <button class="btn btn-primary" data-action="copy-invite">${icon("copy", 17)} Copy link</button></div></div>`);
 }
 
 export function acceptInvite(code) {
   return frame("Join a circle", `<form data-form="accept-invite" class="form-stack">
-    <label class="field"><span>Invite link</span><input name="code" autocomplete="off" value="${esc(code)}" required autofocus></label>
+    <label class="field"><span id="invite-code-label">Invite link or code</span><input name="code" aria-labelledby="invite-code-label" aria-describedby="invite-code-hint" autocomplete="off" value="${esc(code)}" required autofocus><small id="invite-code-hint">Paste the full invitation link or enter its code.</small></label>
     ${finish("Join circle")}
   </form>`);
 }
