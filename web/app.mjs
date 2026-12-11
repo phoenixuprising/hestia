@@ -732,12 +732,8 @@ document.addEventListener("change", event => {
   }
 });
 
-document.addEventListener("focusin", event => filterDistroAllergens(event.target));
-document.addEventListener("focusout", event => {
-  const picker = event.target.closest("[data-allergens]");
-  if (picker && !picker.contains(event.relatedTarget)) filterDistroAllergens(picker.querySelector('[name="allergen-filter"]'), false);
-});
 document.addEventListener("keydown", event => {
+  if (event.target.matches('[name="allergen-filter"]') && event.key === "Enter") event.preventDefault();
   if (drawerOpen() && !modal.open) {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -745,22 +741,6 @@ document.addEventListener("keydown", event => {
       return;
     }
     if (event.key === "Tab") drawerTab(event);
-  }
-  const picker = event.target.closest("[data-allergens]");
-  if (picker) {
-    const search = picker.querySelector('[name="allergen-filter"]');
-    if (event.key === "Escape" && search.getAttribute("aria-expanded") === "true") {
-      event.preventDefault();
-      search.focus();
-      filterDistroAllergens(search, false);
-      return;
-    }
-    if (event.target === search && ["Enter", "ArrowDown"].includes(event.key)) {
-      event.preventDefault();
-      filterDistroAllergens(search);
-      picker.querySelector('[data-allergen-option]:not([hidden]) input')?.focus();
-      return;
-    }
   }
 });
 modal.addEventListener("click", event => {

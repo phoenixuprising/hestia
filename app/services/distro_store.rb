@@ -408,7 +408,7 @@ class DistroStore
   def item_content(entry, input, food_details:, need: false, start_on: nil)
     result = {}
     unless @public_access
-      result["details"] = item_details(input["details"], food_details: food_details, need: need, start_on: start_on)
+      result["details"] = item_details(input["details"], food_details: food_details, need: need, start_on: start_on, private_details: true)
     end
     if @public_access || !input["public"].nil?
       require!(entry["public"], 403, "This distro has no public page.")
@@ -417,15 +417,21 @@ class DistroStore
     result
   end
 
-  def item_details(data, food_details:, need:, start_on:)
+  def item_details(data, food_details:, need:, start_on:, private_details: false)
     require!(data.is_a?(Hash), 400, "Enter item details.")
     payload = { "name" => text(data["name"], 120, "Item", required: true), "unit" => text(data["unit"], 40, "Unit") }
     if food_details
       allergens = data.fetch("allergens", [])
       require!(allergens.is_a?(Array) && allergens.uniq == allergens && (allergens - ALLERGENS).empty?,
         400, "Choose common allergens from the list.")
-      payload.merge!("allergens" => allergens, "ingredients" => text(data["ingredients"], 1200, "Ingredients"),
-        "other" => text(data["other"], 120, "Other allergen"))
+      other = text(data["other"], 120, "Other allergen")
+      payload.merge!("allergens" => allergens, "ingredients" => text(data["ingredients"], 1200, "Ingredients"), "other" => other)
+      if private_details
+        no_allergens = data["noAllergensReported"]
+        require!(no_allergens.nil? || [true, false].include?(no_allergens), 400, "Choose a valid allergen report.")
+        require!(!no_allergens || (allergens.empty? && other.empty?), 400, "Clear selected allergens before reporting none.")
+        payload["noAllergensReported"] = true if no_allergens
+      end
     elsif need
       start_date = start_on || data["starts"]
       end_date = data["ends"]
