@@ -592,34 +592,40 @@ export function renderPublic({ page, listings, next, loading, failure = "" }, si
 export function renderAccount(state, appearance) {
   if (state.account && state.route.page === "user-settings") return `<div class="account-shell">${brand()}<main class="account-card settings-account-card panel" id="main" tabindex="-1"><a class="text-link" href="${pageHref({ page: "overview" })}">Back to circles</a>${renderSettingsContent(appearance, state.account)}</main></div>`;
   if (state.account) return `<div class="account-shell">${brand()}<main class="account-card panel" id="main">
-    <h1>Find your circle</h1><p>You can start a new circle or join one with an invitation.</p>
-    <div class="button-row"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
-    <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button>
-    <a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a></div>
-    <div class="button-row">${settingsGear()}<button class="btn btn-link" data-action="logout">Sign out</button></div></main></div>`;
+    <h1>Your circles</h1><p>Start a circle or join one with an organizer’s invitation.</p>
+    <div class="account-actions"><button class="btn btn-primary" data-action="create-circle">Create a circle</button>
+    <button class="btn btn-outline" data-action="accept-invite">Join with an invite</button></div>
+    <div class="button-row">${settingsGear()}<button class="btn btn-link" data-action="logout">Sign out</button></div>
+    <nav class="account-browse" aria-label="Public browsing"><span>Browse public activities</span><a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a></nav></main></div>`;
 
   const mode = state.authMode || (state.needsSetup ? "setup" : state.inviteCode ? "register" : "login");
   const register = mode === "register";
   const setup = mode === "setup";
-  const info = setup ? "Use the setup code from your server logs to create the first organizer and circle." :
-    register ? "Choose a username and display name for your invitation." : "Sign in to your mutual aid circle.";
+  const newAccount = setup || register;
+  const docs = demo ? "./docs" : "/docs";
+  const info = setup ? "Set up the first organizer account and circle for this instance. This is for the instance operator." :
+    register ? "Join a circle with an organizer’s invitation." : "Use the account you created on this Hestia instance.";
+  const help = setup ? `Read the <a class="text-link" href="${docs}/operators.html#install">first-time setup guide</a>.` :
+    register ? `Read the <a class="text-link" href="${docs}/participants.html#joining">guide to joining a circle</a>.` :
+    `Password recovery isn’t available. See the <a class="text-link" href="${docs}/participants.html#keys">participant sign-in guide</a>.`;
   return `<div class="account-shell">${brand()}<main class="account-card panel" id="main">
-    <h1>${setup ? "Set up Hestia" : register ? "Join a circle" : "Welcome back"}</h1>
+    <h1>${setup ? "First-time setup" : register ? "Register with an invite" : "Sign in"}</h1>
     <p>${info}</p>
     <form data-form="auth" data-mode="${mode}" class="form-stack">
-      ${setup ? '<label class="field"><span>Setup code</span><input name="code" autocomplete="off" required value=""></label>' : ""}
-      ${register ? `<label class="field"><span id="registration-invite-label">Invite link or code</span>
-        <input name="code" aria-labelledby="registration-invite-label" aria-describedby="registration-invite-hint" autocomplete="off" required value="${esc(state.inviteCode)}">
-        <small id="registration-invite-hint">Paste the full invitation link or enter its code.</small></label>` : ""}
-      ${setup || register ? '<label class="field"><span>Display name</span><input name="name" required maxlength="60" autocomplete="nickname"></label>' : ""}
-      <label class="field"><span>Username</span><input name="handle" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
-      <label class="field"><span>Password</span><input name="password" type="password" required ${setup || register ? 'minlength="12"' : ""} maxlength="128" autocomplete="${setup || register ? "new-password" : "current-password"}"></label>
-      ${setup ? `<label class="field"><span>Circle name</span><input name="circleName" maxlength="60" required></label>
-        <label class="field"><span>Time zone</span><input name="timeZone" required value="${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}"></label>` : ""}
+      ${setup ? '<div class="field"><label for="setup-code">Setup code</label><input id="setup-code" name="code" aria-describedby="setup-code-hint" autocomplete="off" required value=""><small id="setup-code-hint">Find the code in server logs and keep it private.</small></div>' : ""}
+      ${register ? `<div class="field"><label for="registration-invite">Invite link or code</label>
+        <input id="registration-invite" name="code" aria-describedby="registration-invite-hint" autocomplete="off" required value="${esc(state.inviteCode)}">
+        <small id="registration-invite-hint">Paste the full invitation link or enter its code.</small></div>` : ""}
+      ${setup || register ? '<div class="field"><label for="account-name">Display name</label><input id="account-name" name="name" aria-describedby="account-name-hint" required maxlength="60" autocomplete="nickname"><small id="account-name-hint">Up to 60 characters.</small></div>' : ""}
+      <div class="field"><label for="account-username">Username</label><input id="account-username" name="handle"${newAccount ? ' aria-describedby="account-username-hint"' : ""} required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false">${newAccount ? '<small id="account-username-hint">3–32 characters: letters A–Z, digits, periods, hyphens, or underscores. Start with a letter or digit.</small>' : ""}</div>
+      <div class="field"><label for="account-password">Password</label><input id="account-password" name="password"${newAccount ? ' aria-describedby="account-password-hint"' : ""} type="password" required${newAccount ? ' minlength="12"' : ""} maxlength="128" autocomplete="${newAccount ? "new-password" : "current-password"}">${newAccount ? '<small id="account-password-hint">12–128 characters</small>' : ""}</div>
+      ${setup ? `<div class="field"><label for="circle-name">Circle name</label><input id="circle-name" name="circleName" aria-describedby="circle-name-hint" maxlength="60" required><small id="circle-name-hint">Up to 60 characters.</small></div>
+        <div class="field"><label for="time-zone">Time zone</label><input id="time-zone" name="timeZone" aria-describedby="time-zone-hint" required value="${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}"><small id="time-zone-hint">Enter a valid time zone, such as America/Denver.</small></div>` : ""}
       <p class="form-error" role="alert" hidden></p>
       <button type="submit" class="btn btn-primary">${setup ? "Create circle" : register ? "Join circle" : "Sign in"}</button>
     </form>
     ${setup ? "" : `<button class="btn btn-link" data-action="auth-mode" data-id="${register ? "login" : "register"}">${register ? "Already have an account? Sign in" : "Join with an invite"}</button>`}
-    ${demo ? "" : `<a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a>`}
+    <p class="account-guidance">${help}</p>
+    ${demo ? "" : `<nav class="account-browse" aria-label="Public browsing"><span>Browse public activities</span><a class="btn btn-link" href="${pageHref({ page: "public" })}">Public board</a></nav>`}
   </main></div>`;
 }
