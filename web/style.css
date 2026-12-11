@@ -421,6 +421,12 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 .participant-list { display: flex; gap: 6px; flex-wrap: wrap; list-style: none; padding: 0; margin: 12px 0 0; }
 .participant-list li { color: var(--green-dark); background: var(--green-soft); padding: 4px 8px; border-radius: 7px; font-size: .82rem; }
 
+.public-nav { gap: 4px; margin-bottom: 16px; }
+.public-nav a[aria-current="page"] { background: var(--surface-active); color: var(--green-dark); }
+.public-card > p { margin: 8px 0 12px; }
+.public-card .privacy-stack { gap: 12px; margin-top: 12px; }
+.public-more { margin-top: 12px; }
+
 .public-help { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 24px; padding: 12px 18px; color: var(--muted); font-size: .875rem; }
 .public-help a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
 

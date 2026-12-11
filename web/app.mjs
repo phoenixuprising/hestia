@@ -89,7 +89,7 @@ async function handleRoute(route = currentRoute(), focusDestination = false) {
   const publicDistro = page === "public-distro";
   state.distroPublic = publicDistro ? { loading: true } : null;
   const publicRoute = ["public", "public-calendar", "public-listing"].includes(page);
-  state.publicPage = publicRoute ? { page, id, listings: [], next: null, loading: false, error: "" } : null;
+  state.publicPage = publicRoute ? { page, id, listings: [], next: null, loading: false, failure: "" } : null;
   const [editId, token] = publicDistro ? (new URLSearchParams(location.hash.slice(1)).get("edit") ?? "").split(".") : [];
   const guestEdit = /^[a-f0-9-]{36}$/.test(editId) && /^[A-Za-z0-9_-]{43}$/.test(token) ? { id: editId, token } : null;
   state.route = { ...route, guestEdit };
@@ -149,8 +149,11 @@ async function loadPublicPage() {
   const page = state.publicPage;
   if (!page || page.loading) return;
   page.loading = true;
-  page.error = "";
+  page.failure = "";
+  const hadFocus = document.activeElement?.matches('[data-action="more-public"]');
   render();
+  const status = document.querySelector("#public-loading");
+  if (hadFocus) status?.focus();
   try {
     const query = new URLSearchParams();
     if (page.next) query.set("after", page.next);
@@ -164,10 +167,16 @@ async function loadPublicPage() {
       page.next = next;
     }
   } catch (error) {
-    page.error = error.message;
+    page.failure = page.page === "public-listing" && error?.status === 404 ? "unavailable" : "retryable";
   } finally {
     page.loading = false;
-    if (state.publicPage === page) render();
+    if (state.publicPage === page) {
+      const restoreFocus = hadFocus && document.activeElement === status;
+      render();
+      if (restoreFocus) {
+        (document.querySelector('[data-action="more-public"], .public-recovery') ?? document.querySelector("#main"))?.focus({ preventScroll: true });
+      }
+    }
   }
 }
 
