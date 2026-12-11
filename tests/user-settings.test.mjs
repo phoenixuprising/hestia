@@ -43,7 +43,7 @@ test("settings requires authentication and offers a back path without a circle",
   assert.match(settings, /data-form="profile"/);
   const circles = renderAccount({ account, route: { page: "overview" } }, appearance);
   assert.match(circles, /href="\/user-settings"[^>]*aria-label="User settings"[^>]*>.*?<\/a>\s*<button[^>]*data-action="logout"/s);
-  assert.match(renderAccount({ account: null, route: { page: "user-settings" }, authMode: "login" }, appearance), /Welcome back/);
+  assert.match(renderAccount({ account: null, route: { page: "user-settings" }, authMode: "login" }, appearance), /<h1>Sign in<\/h1>/);
   const publicHtml = renderPublic({ page: "public", listings: [], loading: false, error: "" }, false);
   assert.doesNotMatch(publicHtml, /User settings|Edit profile/);
   const workspace = renderWorkspace({ route: { page: "user-settings" }, account, circles: [], circle: { id: "circle", name: "Circle", role: "member", members: [], plugins: [], records: [], canManage: false } }, appearance);
