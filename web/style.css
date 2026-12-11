@@ -422,7 +422,12 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
 .participant-list li { color: var(--green-dark); background: var(--green-soft); padding: 4px 8px; border-radius: 7px; font-size: .82rem; }
 
 .public-nav { gap: 4px; margin-bottom: 16px; }
-.public-nav a[aria-current="page"] { background: var(--surface-active); color: var(--green-dark); }
+.public-nav a[aria-current="page"] {
+  background: var(--surface-active);
+  color: var(--green-dark);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .public-card > p { margin: 8px 0 12px; }
 .public-card .privacy-stack { gap: 12px; margin-top: 12px; }
 .public-more { margin-top: 12px; }
