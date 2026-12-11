@@ -261,18 +261,21 @@ export function createDistroHandlers({ state, request, change, render, navigate,
       showModal(dialogForm("Cancel " + item.details.name + "?", "cancel-item", "", "Cancel signup",
         "The contribution will be removed from the meal.", item.id));
     },
-    "distro-copy-link"(button) {
-      run(async () => {
-        const link = button.closest(".dialog-body").querySelector("input");
-        try {
-          await navigator.clipboard.writeText(link.value);
-          note("Private link copied.");
-        } catch {
-          link.focus();
-          link.select();
-          note("Copy the selected private link.");
-        }
-      }, button);
+    async "distro-copy-link"(button) {
+      const body = button.closest(".dialog-body");
+      const link = body.querySelector('input[name="link"]');
+      const status = body.querySelector("[data-distro-copy-status]");
+      const dialog = body.closest("dialog");
+      const isCurrent = () => dialog?.open && button.isConnected && button.closest(".dialog-body") === body;
+      try {
+        await navigator.clipboard.writeText(link.value);
+        if (isCurrent()) status.textContent = "Private edit link copied";
+      } catch {
+        if (!isCurrent()) return;
+        link.focus();
+        link.select();
+        status.textContent = "Clipboard unavailable. Copy the selected link manually.";
+      }
     }
   };
 
@@ -363,15 +366,18 @@ export function createDistroHandlers({ state, request, change, render, navigate,
       let message = item ? "Contribution updated." : "You’re signed up.";
       const current = currentDistro(state);
       const remaining = need && current.entry?.mealNeeds?.find(row => row.id === need.id)?.remaining;
-      if (typeof remaining === "number") message += remaining ? " " + [remaining, need.details.unit, "still needed."].filter(Boolean).join(" ") : " " + need.details.name + " is covered.";
+      const remainingMessage = typeof remaining === "number" ?
+        (remaining ? [remaining, need.details.unit, "still needed."].filter(Boolean).join(" ") : need.details.name + " is covered.") : "";
+      if (remainingMessage) message += " " + remainingMessage;
       if (!result.editToken) return done(message);
       render();
       const url = new URL(distroLink(entry, { publicCircle: context.publicCircle, target: meal.id }), location.origin);
       url.hash = new URLSearchParams({ edit: id + "." + result.editToken });
-      showModal(frame("You’re signed up", `<div class="form-stack"><p>${esc(message)}</p>
-        ${field("Private edit link", "link", url, "readonly autofocus")}
-        <div class="dialog-actions">${distroAction("copy-link", "Copy link")}<button class="btn btn-primary" data-action="close">Done</button></div>
-        </div>`, "Keep this link somewhere private to edit or cancel your contribution."));
+      showModal(frame("You’re signed up", `<div class="form-stack">${remainingMessage ? `<p>${esc(remainingMessage)}</p>` : ""}
+        ${field("Private edit link", "link", url, "readonly")}
+        <div class="dialog-actions"><button class="btn btn-primary" data-action="distro-copy-link" autofocus>Copy private edit link</button><button class="btn btn-outline" data-action="close">Done</button></div>
+        <p class="quiet" role="status" data-distro-copy-status></p>
+        </div>`, "Anyone with this private link can edit or cancel this signup. Save it somewhere private."));
     },
     async "distro-cancel-item"(form) {
       const context = currentDistro(state);

@@ -66,7 +66,7 @@ test("distro separates private details from public copies and protects guest edi
       body: JSON.stringify(body)
     } : { headers });
     const data = await response.json();
-    assert.equal(response.status, status, JSON.stringify(data));
+    assert.equal(response.status, status, `Expected HTTP ${status}, received ${response.status}`);
     return { data, cookie: response.headers.get("set-cookie")?.split(";")[0] };
   }
   const {data: owner, cookie} = await api("setup", {body: {
@@ -149,6 +149,7 @@ test("distro separates private details from public copies and protects guest edi
   await handlers.action["distro-edit-item"]({dataset: {id: food.entry}});
   assert.match(modal, /Private recipe/);
   assert.match(modal, /Cancel signup/);
+  await api(publicRoute, {body: {operation: "distro.cancel", entry: food.entry}, status: 404});
   await api(publicRoute, {body: {operation: "distro.cancel", entry: food.entry}, cookie, status: 403});
   await change({operation: "distro.cancel", id, entry: food.entry});
 
@@ -183,6 +184,10 @@ test("distro separates private details from public copies and protects guest edi
   await api(publicRoute, {body: claim, status: 409});
   const {data: receipt} = await api(publicRoute, {body: {...claim, quantity: 1}});
   assert.ok(receipt.editToken);
+  const freshPublicMeal = (await api(publicDetail)).data;
+  assert.equal(Object.hasOwn(freshPublicMeal, "editToken"), false);
+  assert.equal(JSON.stringify(freshPublicMeal).includes(receipt.editToken), false);
+  await api(publicRoute, {body: {operation: "distro.cancel", entry}, status: 404});
   const item = receipt.distro.contributions.find(item => item.id === entry);
   assert.equal(item.quantity, 1);
   assert.equal(item.public.name, "Fixture plates");
