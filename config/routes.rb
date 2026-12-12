@@ -1,5 +1,7 @@
 Rails.application.routes.draw do
   uuid = /[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/
+  circle_id = /(?:#{uuid}|sample-#{uuid})/
+  activity_id = /(?:#{uuid}|[a-z0-9]+(?:-[a-z0-9]+)*)/
   meal = /#{uuid}\.\d{1,9}/
   month = /\d{4}-(0[1-9]|1[0-2])/
   scope controller: :pages, format: false do
@@ -8,18 +10,18 @@ Rails.application.routes.draw do
     get "public/calendar", action: :show, defaults: { page: "public-calendar" }
     get "public/listings/:id", action: :show, defaults: { page: "public-listing" }, constraints: { id: uuid }
 
-    scope "public/distros/:circleId/:entryId", constraints: { circleId: uuid, entryId: uuid }, defaults: { page: "public-distro" } do
+    scope "public/distros/:circleId/:entryId", constraints: { circleId: circle_id, entryId: uuid }, defaults: { page: "public-distro" } do
       get "", action: :show
       get "meals/:target", action: :show, constraints: { target: meal }
       get "calendar(/:target)", action: :show, defaults: { calendar: true }, constraints: { target: month }
     end
 
-    scope "circles/:circleId", constraints: { circleId: uuid } do
+    scope "circles/:circleId", constraints: { circleId: circle_id } do
       get "", action: :show, defaults: { page: "overview" }
       %w[board calendar directory members privacy distros].each do |page|
         get page, action: :show, defaults: { page: page }
       end
-      get "activities/:id", action: :show, defaults: { page: "activity" }, constraints: { id: uuid }
+      get "activities/:id", action: :show, defaults: { page: "activity" }, constraints: { id: activity_id }
       get "utilities/:id", action: :show, defaults: { page: "utility" }, constraints: { id: /[a-z0-9-]+/ }
       scope "distros/:entryId", constraints: { entryId: uuid }, defaults: { page: "distros" } do
         get "", action: :show
