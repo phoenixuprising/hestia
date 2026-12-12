@@ -95,6 +95,14 @@ test("circle access, commitments, installed plugins, and persisted private activ
   assert.equal(savedCircles.length, 2);
   const sample = savedCircles.find(circle => circle.name === "Northside Mutual Aid (Sample)");
   const sampleRoute = "circles/" + sample.id;
+  const sampleBoard = await fetch(origin + "/" + sampleRoute + "/board");
+  assert.equal(sampleBoard.status, 200);
+  assert.match(await sampleBoard.text(), /data-route="\{&quot;page&quot;:&quot;board&quot;,&quot;circleId&quot;:&quot;sample-[a-f0-9-]+&quot;\}"/);
+  const sampleActivity = await fetch(origin + "/" + sampleRoute + "/activities/rivera-meals");
+  assert.equal(sampleActivity.status, 200);
+  assert.match(await sampleActivity.text(), /data-route="\{&quot;page&quot;:&quot;activity&quot;,&quot;circleId&quot;:&quot;sample-[a-f0-9-]+&quot;,&quot;id&quot;:&quot;rivera-meals&quot;\}"/);
+  assert.equal((await fetch(origin + "/circles/not-a-valid-circle/board")).status, 404);
+  assert.equal((await fetch(origin + "/" + sampleRoute + "/activities/UPPER_invalid")).status, 404);
   const fixture = await api(sampleRoute, { cookie: owner });
   assert.equal(fixture.role, "organizer");
   assert.equal(fixture.members.length, 6);
