@@ -1,4 +1,5 @@
 import { request } from "./request.mjs";
+import { bindCalendarPreview, calendarFeedDialog } from "./calendar-feed-preview.mjs";
 import { pageHref } from "./routes.mjs";
 import { todayIn } from "./common/display.mjs";
 import { demo } from "./config.mjs";
@@ -23,6 +24,7 @@ let toastTimeout;
 let availabilityRefreshAt = Infinity;
 let refreshingCircle = false;
 let announcementTimer;
+let disposeCalendarPreview;
 
 const sidebarDestinationKey = "hestia-sidebar-destination";
 const drawerBreakpoint = window.matchMedia("(max-width: 830px)");
@@ -262,12 +264,16 @@ function drawerTab(event) {
 }
 
 function showModal(markup) {
+  disposeCalendarPreview?.();
+  disposeCalendarPreview = undefined;
   modal.innerHTML = markup;
   if (!modal.open) modal.showModal();
   modal.querySelector("[autofocus]")?.focus();
 }
 
 function closeModal() {
+  disposeCalendarPreview?.();
+  disposeCalendarPreview = undefined;
   if (modal.open) modal.close();
 }
 
@@ -490,6 +496,12 @@ const actions = {
     navigate({ page: "board", circleId: state.circle.id });
     document.querySelector('[data-action="board-mode"][data-id="all"]')?.focus();
   },
+  "add-calendar"() {
+    if (demo || !state.circle?.canManage) return;
+    const path = pathFor("calendar-feeds/preview");
+    showModal(calendarFeedDialog());
+    disposeCalendarPreview = bindCalendarPreview(modal, url => request(path, { url }));
+  },
   "calendar-prev": () => selectedDate(-1),
   "calendar-next": () => selectedDate(1),
   "calendar-today"() {
@@ -552,6 +564,7 @@ const actions = {
     showModal(confirmRemoval("invite", button.dataset.id, "Revoke this invitation?", "The unused link will stop working.", "Revoke invitation"));
   },
   "switch-circle"(button) {
+    closeModal();
     run(() => selectCircle(button.dataset.id, true, undefined, drawerOpen()), button);
   },
   "create-circle": () => showModal(circleForm()),
@@ -741,6 +754,13 @@ document.addEventListener("keydown", event => {
       return;
     }
     if (event.key === "Tab") drawerTab(event);
+  }
+});
+modal.addEventListener("cancel", closeModal);
+modal.addEventListener("close", () => {
+  if (!modal.open) {
+    disposeCalendarPreview?.();
+    disposeCalendarPreview = undefined;
   }
 });
 modal.addEventListener("click", event => {

@@ -87,6 +87,27 @@ class ApiController < ActionController::API
     render json: payload
   end
 
+  def preview_calendar_feed
+    member_id = calendar_feed_organizer
+    require!(input.keys == ["url"] && request.query_parameters.empty?, 400, "Send only a calendar feed URL.")
+    Security.throttle!("calendar-preview:#{member_id}", 20, 60)
+    result = nil
+    failure = nil
+    begin
+      result = CalendarFeedPreview.parse(CalendarFeedFetcher.fetch(input["url"]))
+    rescue CalendarFeedFetcher::Error => error
+      failure = error
+    end
+    calendar_feed_organizer
+    raise failure if failure
+    require!(result.kind != :html, 422, "This link opens a webpage or sign-in page, not a calendar feed.")
+    require!(result.error != :too_large, 413, "Calendar feed is too large.")
+    require!(result.kind == :calendar, 422, "This link does not contain a valid iCalendar feed.")
+    name = result.display_name.to_s
+    name = "" if name.match?(%r{(?:https?|webcal)://}i) || (input["url"].is_a?(String) && name.include?(input["url"]))
+    render json: { name: name }
+  end
+
   def change_circle
     write_circle { |store, row, id| store.change(row, id, input) }
   end
@@ -191,6 +212,15 @@ class ApiController < ActionController::API
   end
 
   private
+
+  def calendar_feed_organizer
+    Database.with_connection do |db|
+      id = require_session(db).fetch("id")
+      row = CircleStore.new(db).membership(params[:id], id)
+      require!(row["role"] == "organizer", 403, "Only organizers can manage the circle.")
+      id
+    end
+  end
 
   def with_public_distro(db)
     workspace = CircleStore.new(db).load_workspace(params[:circle])

@@ -46,6 +46,7 @@ Rails.application.routes.draw do
     post "circles", action: :create_circle
     get "circles/:id", action: :show_circle
     get "circles/:id/distros/:distro", action: :circle_distro
+    post "circles/:id/calendar-feeds/preview", action: :preview_calendar_feed
     post "circles/:id/change", action: :change_circle
     post "circles/:id/save-activity", action: :save_activity
     post "circles/:id/publish/:key", action: :publish
