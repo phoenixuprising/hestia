@@ -38,8 +38,8 @@ class CalendarFeedFetcher
   IPV6_GLOBAL = IPAddr.new("2000::/3")
   IPV6_DENIED = %w[2001::/23 2001:db8::/32 2002::/16 3fff::/20].map { |range| IPAddr.new(range) }.freeze
 
-  def self.fetch(url, resolver: nil, transport: nil)
-    new(resolver: resolver, transport: transport).fetch(url)
+  def self.fetch(url, resolver: nil, transport: nil, &block)
+    new(resolver: resolver, transport: transport).fetch(url, &block)
   end
 
   def initialize(resolver: nil, transport: nil)
@@ -54,6 +54,7 @@ class CalendarFeedFetcher
       redirects = 0
       loop do
         addresses = resolve(uri.hostname)
+        yield uri.to_s if block_given?
         response = @transport.request(uri: uri, ip: addresses.first, deadline: deadline)
         headers = response.headers
         encoding = headers["content-encoding"]

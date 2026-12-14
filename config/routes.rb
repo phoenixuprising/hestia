@@ -49,6 +49,7 @@ Rails.application.routes.draw do
     post "circles/:id/calendar-feeds/preview", action: :preview_calendar_feed
     post "circles/:id/calendar-feeds", action: :create_calendar_feed
     get "circles/:id/calendar-feeds/:key", action: :calendar_feed_details
+    post "circles/:id/calendar-feeds/:key/refresh", action: :refresh_calendar_feed
     post "circles/:id/calendar-feeds/:key/edit", action: :edit_calendar_feed
     post "circles/:id/calendar-feeds/:key/remove", action: :remove_calendar_feed
     post "circles/:id/change", action: :change_circle

@@ -381,7 +381,7 @@ function calendar(state) {
       <section class="panel day-panel" aria-labelledby="selected-day-heading"><h2 id="selected-day-heading">${esc(fullDate(selected))}</h2>
         ${events.length ? `<ol class="schedule-list">${events.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Nothing scheduled.</p>'}
       </section>
-    </div>${state.circle.canManage && !demo && state.circle.calendarFeeds?.length ? `<section class="panel detail-panel"><h2>Calendar sources</h2><ul class="slot-list">${state.circle.calendarFeeds.map(feed => `<li class="list-row"><span>${esc(feed.name)} · ${feed.visibility === 'public' ? 'Public' : 'Private'}</span><button class="btn btn-outline" data-action="edit-calendar" data-id="${esc(feed.id)}">Edit calendar</button></li>`).join('')}</ul></section>` : ''}`;
+    </div>${state.circle.canManage && !demo && state.circle.calendarFeeds?.length ? `<section class="panel detail-panel"><h2>Calendar sources</h2><ul class="slot-list">${state.circle.calendarFeeds.map(feed => `<li class="list-row"><span>${esc(feed.name)} · ${feed.visibility === 'public' ? 'Public' : 'Private'}<br><small>Last checked: ${(feed.lastAttemptAt ?? feed.lastSuccessAt) ? esc(new Date(feed.lastAttemptAt ?? feed.lastSuccessAt).toLocaleString()) : 'Not yet'} · ${feed.lastCheckStatus === 'failed' ? 'Check unsuccessful; previous events retained' : feed.lastCheckStatus === 'checking' ? 'Check started' : 'Up to date'}<br>Last successful check: ${feed.lastSuccessAt ? esc(new Date(feed.lastSuccessAt).toLocaleString()) : 'Not yet'}</small></span><button class="btn btn-outline" data-action="refresh-calendar" data-id="${esc(feed.id)}">Refresh now</button><button class="btn btn-outline" data-action="edit-calendar" data-id="${esc(feed.id)}">Edit calendar</button></li>`).join('')}</ul></section>` : ''}`;
 }
 
 function commitmentPanel(state, record, plugin) {
@@ -587,7 +587,9 @@ export function renderPublic({ page, listings, next, loading, failure = "" }, si
   const title = detail ? listings[0]?.title ?? (failure === "unavailable" ? "Listing unavailable" : "Public listing") : calendar ? "Public calendar" : "Public board";
   const statusCopy = publicStatusMessage({ page, listings, next, loading, failure }).replace(/\.$/, "");
   const entries = listings.map(listing => {
-    const date = listing.date ? fullDate(listing.date) + (listing.time ? " · " + hour(listing.time) + " local time" : "") : "";
+    const date = listing.startsAt && listing.timeZone && !listing.allDay
+      ? new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "long", timeZone: listing.timeZone }).format(new Date(listing.startsAt))
+      : listing.date ? fullDate(listing.date) + (listing.time ? " · " + hour(listing.time) + " local time" : "") : "";
     return `<article class="${detail ? "" : "panel detail-panel"}">
       ${detail ? "" : `<h2><a class="text-link" href="${pageHref({ page: "public-listing", id: listing.id })}">${esc(listing.title)}</a></h2>`}
       ${date ? `<p class="quiet">${esc(date)}</p>` : ""}

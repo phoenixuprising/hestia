@@ -2,7 +2,7 @@ class CalendarFeedStore
   include Validation
 
   MAX_FEEDS = 8
-  EVENT_FIELDS = %w[id key title description location videoLink date time allDay endDate endTime startsAt endsAt restricted].freeze
+  EVENT_FIELDS = %w[id key title description location videoLink date time allDay endDate endTime startsAt endsAt timeZone restricted].freeze
 
   def initialize(db, circle_id)
     @db, @circle_id = db, circle_id
@@ -26,8 +26,8 @@ class CalendarFeedStore
     validate_visibility(visibility)
     id = SecureRandom.uuid
     now = Security.now
-    @db.execute("INSERT INTO calendar_feeds (id,circle_id,config,snapshot,last_success_at,created_at,visibility) VALUES (?,?,?,?,?,?,?)",
-      [id, @circle_id, encrypt(id, "config", { "url" => url, "name" => name }), encrypt(id, "snapshot", events), now, now, visibility])
+    @db.execute("INSERT INTO calendar_feeds (id,circle_id,config,snapshot,last_success_at,created_at,visibility,next_refresh_at) VALUES (?,?,?,?,?,?,?,?)",
+      [id, @circle_id, encrypt(id, "config", { "url" => url, "name" => name }), encrypt(id, "snapshot", events), now, now, visibility, now + CalendarFeedRefresh::INTERVAL])
     reconcile(id)
     id
   end
@@ -67,7 +67,7 @@ class CalendarFeedStore
       next if expiry < Time.now.to_i
       key = event.fetch("id")
       copy_id = existing.delete(key) || SecureRandom.uuid
-      payload = event.slice("title", "date", "time", "allDay", "endDate", "endTime", "location", "videoLink").merge("sourceName" => config.fetch("name"), "summary" => event.fetch("description", ""))
+      payload = event.slice("title", "date", "time", "allDay", "endDate", "endTime", "startsAt", "endsAt", "timeZone", "location", "videoLink").merge("sourceName" => config.fetch("name"), "summary" => event.fetch("description", ""))
       encrypted = StorageEncryption.encrypt(payload, "public_calendar_events", id, key, copy_id)
       @db.execute(<<~SQL, [copy_id, id, key, event.fetch("date"), expiry, encrypted])
         INSERT INTO public_calendar_events (id,feed_id,event_key,date,expires_at,payload) VALUES (?,?,?,?,?,?)
@@ -77,19 +77,26 @@ class CalendarFeedStore
     existing.each_value { |copy_id| @db.execute("DELETE FROM public_calendar_events WHERE id=?", [copy_id]) }
   end
 
+  def replace_snapshot(id, events, now:)
+    require!(CalendarFeedSchedule.serialized_bytes(events) <= CalendarFeedSchedule::MAX_SNAPSHOT_BYTES, 422, "Calendar snapshot is too large.")
+    @db.execute("UPDATE calendar_feeds SET snapshot=?,last_success_at=?,last_check_status='success' WHERE circle_id=? AND id=?",
+      [encrypt(id, "snapshot", events), now, @circle_id, id])
+    reconcile(id)
+  end
+
   def projection(organizer:, time_zone:)
     zone = TZInfo::Timezone.get(time_zone)
     summaries = []
     events = []
     @db.execute("SELECT * FROM calendar_feeds WHERE circle_id=? ORDER BY created_at,id", [@circle_id]).each do |row|
       config = decrypt(row, "config")
-      summaries << { id: row.fetch("id"), name: config.fetch("name"), visibility: row.fetch("visibility"), lastSuccessAt: row.fetch("last_success_at") } if organizer
+      summaries << { id: row.fetch("id"), name: config.fetch("name"), visibility: row.fetch("visibility"), lastSuccessAt: row.fetch("last_success_at"), lastAttemptAt: row["last_attempt_at"], lastCheckStatus: row.fetch("last_check_status") } if organizer
       decrypt(row, "snapshot").each do |event|
         projected = event.slice(*EVENT_FIELDS)
         unless projected.fetch("allDay")
           start = zone.utc_to_local(Time.iso8601(projected.fetch("startsAt")))
           finish = zone.utc_to_local(Time.iso8601(projected.fetch("endsAt")))
-          projected.merge!("date" => start.strftime("%F"), "time" => start.strftime("%H:%M"), "endDate" => finish.strftime("%F"), "endTime" => finish.strftime("%H:%M"))
+          projected.merge!("date" => start.strftime("%F"), "time" => start.strftime("%H:%M"), "endDate" => finish.strftime("%F"), "endTime" => finish.strftime("%H:%M"), "timeZone" => time_zone)
         end
         projected["id"] = "#{row.fetch('id')}:#{event.fetch('id')}"
         projected["key"] = projected.fetch("id")

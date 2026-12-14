@@ -30,6 +30,10 @@ test('visibility defaults private and public views show only released event fiel
   const dialog = calendarFeedDialog();
   assert.match(dialog, /value="private" selected>Private/);
   assert.match(dialog, /Choosing Public publishes/);
+  assert.match(dialog, /ongoing events and the next 366 days/);
+  assert.match(dialog, /hourly even when no browser is open/);
+  assert.match(dialog, /future updates, including future video links, without another review/);
+  assert.doesNotMatch(dialog, /initial snapshot|automatic refresh is not enabled/);
   assert.match(dialog, /video link/);
   assert.match(dialog, /Private, confidential and unknown-class/);
   assert.match(calendarFeedDialog({ name: 'Source', visibility: 'public' }), /value="public" selected>Public/);
@@ -42,6 +46,19 @@ test('visibility defaults private and public views show only released event fiel
     assert.match(html, /&lt;Location&gt;/);
     assert.match(html, /Join video call/);
     assert.doesNotMatch(html, /feed-url|edit-calendar|data-feed-private-url/);
+  }
+});
+
+test('imported public times carry the same instant and explicit event zone, leaving ordinary listings unchanged', () => {
+  const listing = { id: 'synthetic', title: 'Synthetic event', date: '2030-03-12', time: '23:30',
+    startsAt: '2030-03-13T05:30:00Z', timeZone: 'America/Denver', allDay: false };
+  const expected = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'long', timeZone: listing.timeZone }).format(new Date(listing.startsAt));
+  for (const page of ['public-calendar', 'public-listing']) {
+    const html = renderPublic({ page, listings: [listing] }, false);
+    assert.ok(html.includes(expected));
+    assert.doesNotMatch(html, /local time/);
+    const ordinary = renderPublic({ page, listings: [{ id: 'ordinary', title: 'Ordinary', date: listing.date, time: listing.time }] }, false);
+    assert.match(ordinary, /local time/);
   }
 });
 
@@ -157,7 +174,7 @@ test('remove is separate from save and late errors cannot populate a disposed mo
 test('imported events render in grid and agenda as escaped private source rows, never signup activities', () => {
   const state = { account: { id: 'synthetic', name: 'Synthetic' }, circles: [], route: { page: 'calendar' },
     month: '2030-03', day: '2030-03-12', circle: { id: 'circle', name: 'Synthetic circle', timeZone: 'America/Denver',
-      members: [], plugins: [], records: [], canManage: true, calendarFeeds: [{ id: 'feed', name: '<Source>' }],
+      members: [], plugins: [], records: [], canManage: true, calendarFeeds: [{ id: 'feed', name: '<Source>', lastAttemptAt: 1899540000000, lastSuccessAt: 1899530000000, lastCheckStatus: 'failed' }],
       calendarEvents: [{ id: 'feed:event', title: '<script>event</script>', description: '<b>Description</b>',
         sourceName: '<Source>', location: '<Location>', date: '2030-03-12', endDate: '2030-03-12',
         time: '10:00', endTime: '11:00', allDay: false, videoLink: 'https://video.example.test/room' }] } };
@@ -169,9 +186,17 @@ test('imported events render in grid and agenda as escaped private source rows, 
   assert.match(html, /10:00|10 AM|10:00 AM/);
   assert.match(html, /rel="noopener noreferrer" referrerpolicy="no-referrer"/);
   assert.match(html, /data-action="edit-calendar"/);
+  assert.match(html, /data-action="refresh-calendar"/);
+  assert.match(html, /Refresh now|Last checked:|Last successful check:/);
+  assert.match(html, /Check unsuccessful; previous events retained/);
   assert.doesNotMatch(html, /<script>|data-action="commit"|\/activity\//);
+  state.circle.calendarFeeds[0].lastAttemptAt = null;
+  state.circle.calendarFeeds[0].lastCheckStatus = 'success';
+  const initial = renderWorkspace(state);
+  assert.ok(initial.includes('Last checked: ' + new Date(state.circle.calendarFeeds[0].lastSuccessAt).toLocaleString()));
+  assert.doesNotMatch(initial, /Not yet · Up to date/);
   state.circle.calendarEvents[0].videoLink = 'javascript:alert(1)';
   assert.doesNotMatch(renderWorkspace(state), /Join video call|javascript:/);
   state.circle.canManage = false;
-  assert.doesNotMatch(renderWorkspace(state), /data-action="edit-calendar"|data-action="add-calendar"/);
+  assert.doesNotMatch(renderWorkspace(state), /data-action="edit-calendar"|data-action="add-calendar"|data-action="refresh-calendar"|Last checked:|Last successful check:|Check unsuccessful/);
 });
