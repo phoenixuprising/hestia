@@ -85,6 +85,7 @@ class CircleStore
     distros = DistroStore.new(data, user_id, role)
     circle[:distros] = distros.view if distros.enabled?
     circle[:publications] = PublicationStore.new(@db).for_circle(id) if can_manage
+    circle.merge!(CalendarFeedStore.new(@db, id).projection(organizer: can_manage, time_zone: zone))
     circle
   end
 

@@ -194,7 +194,19 @@ function schedule(state) {
 }
 
 function scheduleRow(state, item) {
-  const { date, record, time } = item;
+  const { date, record, time, feedEvent } = item;
+  if (feedEvent) {
+    const link = safeLink(feedEvent.videoLink);
+    return `<li><div class="schedule-row">
+      <time class="date-stamp" datetime="${esc(date)}"><span>${esc(dateFormat(date, { month: 'short' }))}</span><strong>${Number(date.slice(-2))}</strong></time>
+      <span class="schedule-copy"><strong>${esc(feedEvent.title)}</strong>
+        <small>${esc(feedEvent.allDay ? 'All day' : hour(time))} · ${esc(feedEvent.sourceName)} · Private</small>
+        ${feedEvent.location ? `<small>${esc(feedEvent.location)}</small>` : ''}
+        ${feedEvent.description ? `<span>${esc(feedEvent.description)}</span>` : ''}
+        ${link && link.startsWith('https:') ? `<a class="text-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Join video call</a>` : ''}
+      </span>
+    </div></li>`;
+  }
   const plugin = pluginOf(state, record.plugin);
   const metadata = time ? hour(time) + " · " + plugin.singular : plugin.singular;
   return `<li><a class="schedule-row" href="${activityUrl(state, record.id)}">
@@ -326,7 +338,17 @@ function calendar(state) {
   const cells = Math.ceil((offset + lastDay) / 7) * 7;
   const days = Array.from({ length: cells }, (_, index) => addDays(first, index - offset));
   const byDate = new Map();
-  for (const item of schedule(state)) {
+  const items = schedule(state);
+  for (const feedEvent of state.circle.calendarEvents ?? []) {
+    const end = feedEvent.allDay || feedEvent.endTime === '00:00' ? addDays(feedEvent.endDate, -1) : feedEvent.endDate;
+    for (const date of days) {
+      if (date >= feedEvent.date && date <= (end < feedEvent.date ? feedEvent.date : end)) {
+        items.push({ date, time: feedEvent.time, feedEvent });
+      }
+    }
+  }
+  items.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  for (const item of items) {
     if (!byDate.has(item.date)) byDate.set(item.date, []);
     byDate.get(item.date).push(item);
   }
@@ -349,7 +371,7 @@ function calendar(state) {
             const items = byDate.get(date) ?? [];
             return `<button class="day${date.startsWith(month) ? "" : " outside"}${date === today ? " today" : ""}" data-action="select-day" data-id="${date}" aria-pressed="${date === selected}" aria-label="${esc(fullDate(date))}, ${items.length} ${items.length === 1 ? "activity" : "activities"}">
               <span class="day-number">${Number(date.slice(-2))}</span>
-              ${items.slice(0, 2).map(item => `<span class="day-event tone-${esc(pluginOf(state, item.record.plugin).tone)}">${esc(item.record.title)}</span>`).join("")}
+              ${items.slice(0, 2).map(item => `<span class="day-event tone-${item.feedEvent ? 'sage' : esc(pluginOf(state, item.record.plugin).tone)}">${esc(item.feedEvent?.title ?? item.record.title)}</span>`).join("")}
               ${items.length > 2 ? `<span class="more-events">+${items.length - 2} more</span>` : ""}
               ${items.length ? `<span class="calendar-count" aria-hidden="true">${items.length}</span>` : ""}
             </button>`;
@@ -359,7 +381,7 @@ function calendar(state) {
       <section class="panel day-panel" aria-labelledby="selected-day-heading"><h2 id="selected-day-heading">${esc(fullDate(selected))}</h2>
         ${events.length ? `<ol class="schedule-list">${events.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Nothing scheduled.</p>'}
       </section>
-    </div>`;
+    </div>${state.circle.canManage && !demo && state.circle.calendarFeeds?.length ? `<section class="panel detail-panel"><h2>Private calendar sources</h2><ul class="slot-list">${state.circle.calendarFeeds.map(feed => `<li class="list-row"><span>${esc(feed.name)}</span><button class="btn btn-outline" data-action="edit-calendar" data-id="${esc(feed.id)}">Edit calendar</button></li>`).join('')}</ul></section>` : ''}`;
 }
 
 function commitmentPanel(state, record, plugin) {

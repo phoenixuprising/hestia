@@ -53,6 +53,188 @@ class CalendarFeedHttpTest < Minitest::Test
     end
   end
 
+  def get(path, cookie: @cookie)
+    Rack::MockRequest.new(Rails.application).get(path, "HTTP_HOST" => "localhost:8080", "HTTP_COOKIE" => cookie.to_s)
+  end
+
+  def subscription_path = @path.delete_suffix("/preview")
+
+  def scheduled_calendar
+    start = (Time.now.utc + 86_400).strftime("%Y%m%dT120000Z")
+    finish = (Time.now.utc + 86_400).strftime("%Y%m%dT130000Z")
+    calendar.sub("END:VCALENDAR", "BEGIN:VEVENT\r\nUID:synthetic-event\r\nDTSTART:#{start}\r\nDTEND:#{finish}\r\nSUMMARY:Synthetic gathering\r\nDESCRIPTION:Private notes https://calendar.example.test/private-token\r\nCONFERENCE;VALUE=URI:https://video.example.test/room\r\nEND:VEVENT\r\nEND:VCALENDAR")
+  end
+
+  def save_feed(name = "Synthetic source")
+    stub(CalendarFeedFetcher, :fetch, ->(_) {
+      refute ActiveRecord::Base.connection_pool.active_connection?, "save fetch must not hold a connection"
+      scheduled_calendar
+    }) do
+      post(subscription_path, { url: "https://calendar.example.test/private-token", name: name })
+    end
+  end
+
+  def test_private_subscriptions_are_separate_encrypted_rows_with_allowlisted_projections
+    response = save_feed
+    assert_equal 200, response.status, response.body
+    view = JSON.parse(response.body).fetch("circle")
+    assert_empty view.fetch("records")
+    assert_equal 1, view.fetch("calendarFeeds").length
+    event = view.fetch("calendarEvents").first
+    assert_equal "Synthetic gathering", event.fetch("title")
+    assert_equal "Synthetic source", event.fetch("sourceName")
+    assert_equal "private", event.fetch("visibility")
+    assert_equal "https://video.example.test/room", event.fetch("videoLink")
+    refute_includes response.body, "private-token"
+    refute_includes get("/api/circles/#{@circle}").body, "private-token"
+    id = view.fetch("calendarFeeds").first.fetch("id")
+    details = get("#{subscription_path}/#{id}")
+    assert_equal 200, details.status
+    assert_equal "no-store", details["cache-control"]
+    assert_equal "https://calendar.example.test/private-token", JSON.parse(details.body).fetch("url")
+    Database.with_connection do |db|
+      row = db.get_first_row("SELECT * FROM calendar_feeds WHERE id=?", [id])
+      assert_equal "private", row.fetch("visibility")
+      assert_equal 1, row.fetch("generation")
+      assert_nil row.fetch("next_refresh_at")
+      assert_equal 0, row.fetch("refresh_attempt")
+      %w[config snapshot].each do |column|
+        refute_includes row.fetch(column), "Synthetic"
+        refute_includes row.fetch(column), "private-token"
+        assert_raises(StorageEncryption::Invalid) { StorageEncryption.decrypt(row.fetch(column), "calendar_feeds", @circle, "wrong-row", column) }
+        assert_raises(StorageEncryption::Invalid) { StorageEncryption.decrypt(row.fetch(column), "calendar_feeds", "wrong-circle", id, column) }
+      end
+      assert_raises(StorageEncryption::Invalid) { StorageEncryption.decrypt(row.fetch("config"), "calendar_feeds", @circle, id, "snapshot") }
+      assert_empty JSON.parse(CircleStore.new(db).membership(@circle, @user).fetch("workspace")).fetch("records")
+    end
+    set_role("member")
+    member = get("/api/circles/#{@circle}")
+    assert_equal 200, member.status
+    refute JSON.parse(member.body).key?("calendarFeeds")
+    assert_equal 1, JSON.parse(member.body).fetch("calendarEvents").length
+    refute_includes member.body, "private-token"
+    assert_equal 403, get("#{subscription_path}/#{id}").status
+    assert_equal 403, post("#{subscription_path}/#{id}/edit", { name: "Changed" }).status
+    assert_equal 403, post("#{subscription_path}/#{id}/remove", {}).status
+    assert_equal 401, get("#{subscription_path}/#{id}", cookie: nil).status
+  end
+
+  def test_multiple_feeds_rename_remove_and_cross_circle_isolation_without_network
+    first = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    second = JSON.parse(save_feed("Another source").body).fetch("circle").fetch("calendarFeeds").find { |feed| feed.fetch("id") != first }.fetch("id")
+    other = JSON.parse(post("/api/circles", { name: "Other synthetic circle", timeZone: "UTC" }).body).fetch("selectedCircle")
+    stub(CalendarFeedFetcher, :fetch, ->(_) { flunk "edit/remove/details must not fetch" }) do
+      %w[edit remove].each do |action|
+        body = action == "edit" ? { name: "Cross-circle" } : {}
+        assert_equal 404, post("/api/circles/#{other}/calendar-feeds/#{first}/#{action}", body).status
+      end
+      assert_equal 404, get("/api/circles/#{other}/calendar-feeds/#{first}").status
+      result = post("#{subscription_path}/#{first}/edit", { name: "Renamed source" })
+      assert_equal 200, result.status, result.body
+      refute_includes result.body, "private-token"
+      assert_equal "Renamed source", JSON.parse(get("#{subscription_path}/#{first}").body).fetch("name")
+      assert_equal 200, post("#{subscription_path}/#{first}/remove", {}).status
+      remaining = JSON.parse(get("/api/circles/#{@circle}").body)
+      assert_equal [second], remaining.fetch("calendarFeeds").map { |feed| feed.fetch("id") }
+      assert_equal 1, remaining.fetch("calendarEvents").length
+      assert_equal 404, get("#{subscription_path}/#{first}").status
+    end
+  end
+
+  def test_projection_uses_current_circle_zone_without_fetching_again
+    result = save_feed
+    assert_equal 200, result.status
+    before = JSON.parse(result.body).fetch("circle").fetch("calendarEvents").first
+    stub(CalendarFeedFetcher, :fetch, ->(_) { flunk "time zone changes do not fetch" }) do
+      response = post("/api/circles/#{@circle}/settings", { name: "Fixture circle", timeZone: "America/Denver" })
+      assert_equal 200, response.status, response.body
+      event = JSON.parse(response.body).fetch("circle").fetch("calendarEvents").first
+      local = TZInfo::Timezone.get("America/Denver").utc_to_local(Time.iso8601(event.fetch("startsAt")))
+      assert_equal local.strftime("%F"), event.fetch("date")
+      assert_equal local.strftime("%H:%M"), event.fetch("time")
+      assert_equal before.fetch("id"), event.fetch("id")
+      refute_equal before.fetch("time"), event.fetch("time")
+      refute_includes response.body, "private-token"
+    end
+  end
+
+  def test_save_checks_authorization_names_and_capacity_before_network
+    stub(CalendarFeedFetcher, :fetch, ->(_) { flunk "must reject before fetching" }) do
+      ["", "  ", "https://calendar.example.test/private-token", "Use webcal://example.test/x"].each do |name|
+        assert_equal 400, post(subscription_path, { url: "https://calendar.example.test/private-token", name: name }).status
+      end
+      assert_equal 401, post(subscription_path, {}, cookie: nil).status
+      set_role("member")
+      assert_equal 403, post(subscription_path, { url: "synthetic input", name: "Source" }).status
+      assert_equal 404, post("/api/circles/missing/calendar-feeds", { url: "synthetic input", name: "Source" }).status
+    end
+    set_role("organizer")
+    8.times { |i| assert_equal 200, save_feed("Source #{i}").status }
+    stub(CalendarFeedFetcher, :fetch, ->(_) { flunk "capacity must precede fetch" }) do
+      assert_equal 409, post(subscription_path, { url: "synthetic input", name: "Ninth source" }).status
+    end
+  end
+
+  def test_nonmembers_cannot_read_or_mutate_feeds_or_start_a_fetch
+    id = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    Database.write { |db| db.execute("DELETE FROM members WHERE circle_id=? AND user_id=?", [@circle, @user]) }
+    stub(CalendarFeedFetcher, :fetch, ->(_) { flunk "nonmembers must not fetch" }) do
+      assert_equal 404, get("#{subscription_path}/#{id}").status
+      assert_equal 404, post("#{subscription_path}/#{id}/edit", { name: "Source" }).status
+      assert_equal 404, post("#{subscription_path}/#{id}/remove", {}).status
+      assert_equal 404, post(subscription_path, { url: "synthetic input", name: "Source" }).status
+    end
+  end
+
+  def test_save_rechecks_capacity_inside_write
+    stub(CalendarFeedFetcher, :fetch, ->(_) {
+      Database.write do |db|
+        store = CalendarFeedStore.new(db, @circle)
+        8.times { |i| store.create("https://calendar.example.test/#{i}", "Source #{i}", []) }
+      end
+      scheduled_calendar
+    }) do
+      assert_equal 409, post(subscription_path, { url: "synthetic input", name: "Source" }).status
+    end
+    Database.with_connection { |db| assert_equal 8, db.get_first_value("SELECT count(*) FROM calendar_feeds") }
+  end
+
+  def test_save_rechecks_live_membership_session_and_zone_inside_write
+    [:role, :session, :zone, :failure].each do |kind|
+      set_role("organizer")
+      stub(CalendarFeedFetcher, :fetch, ->(_) {
+        refute ActiveRecord::Base.connection_pool.active_connection?
+        if kind == :session
+          Database.write { |db| db.execute("DELETE FROM sessions") }
+        elsif kind == :zone
+          Database.write { |db| CircleStore.new(db).settings(CircleStore.new(db).membership(@circle, @user), { "name" => "Fixture circle", "timeZone" => "America/Denver" }) }
+        else
+          set_role("member")
+        end
+        raise CalendarFeedFetcher::Error.new(:temporary) if kind == :failure
+        scheduled_calendar
+      }) do
+        expected = kind == :session ? 401 : kind == :zone ? 409 : 403
+        assert_equal expected, post(subscription_path, { url: "synthetic input", name: "Source" }).status
+      end
+      if kind == :session
+        login = post("/api/login", { handle: "fixture", password: "synthetic calendar password" }, cookie: nil)
+        @cookie = login["set-cookie"].split(";").first
+      end
+      Database.with_connection { |db| assert_equal 0, db.get_first_value("SELECT count(*) FROM calendar_feeds") }
+    end
+  end
+
+  def test_oversized_expansion_is_rejected_without_storage
+    bytes = scheduled_calendar.sub("SUMMARY:Synthetic gathering", "SUMMARY:#{'x' * 400}").sub("END:VEVENT", "RRULE:FREQ=DAILY;COUNT=366\r\nEND:VEVENT")
+    stub(CalendarFeedFetcher, :fetch, ->(_) { bytes }) do
+      result = post(subscription_path, { url: "synthetic input", name: "Source" })
+      assert_equal 422, result.status
+      refute_includes result.body, "synthetic input"
+    end
+    Database.with_connection { |db| assert_equal 0, db.get_first_value("SELECT count(*) FROM calendar_feeds") }
+  end
+
   def test_named_empty_unnamed_and_url_named_calendars_return_only_safe_name_without_storage
     before = Database.with_connection { |db| db.get_first_value("SELECT workspace FROM circles WHERE id=?", [@circle]) }
     [ [calendar("Synthetic calendar"), "Synthetic calendar"], [calendar, ""],

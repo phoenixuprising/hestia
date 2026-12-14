@@ -25,6 +25,7 @@ let availabilityRefreshAt = Infinity;
 let refreshingCircle = false;
 let announcementTimer;
 let disposeCalendarPreview;
+let calendarDialogGeneration = 0;
 
 const sidebarDestinationKey = "hestia-sidebar-destination";
 const drawerBreakpoint = window.matchMedia("(max-width: 830px)");
@@ -264,6 +265,7 @@ function drawerTab(event) {
 }
 
 function showModal(markup) {
+  ++calendarDialogGeneration;
   disposeCalendarPreview?.();
   disposeCalendarPreview = undefined;
   modal.innerHTML = markup;
@@ -272,9 +274,30 @@ function showModal(markup) {
 }
 
 function closeModal() {
+  ++calendarDialogGeneration;
   disposeCalendarPreview?.();
   disposeCalendarPreview = undefined;
   if (modal.open) modal.close();
+}
+
+function openCalendarFeed(feed = null) {
+  const circleId = state.circle.id;
+  const base = pathFor('calendar-feeds');
+  showModal(calendarFeedDialog(feed));
+  const root = modal.querySelector('[data-calendar-preview]');
+  const target = feed ? base + '/' + encodeURIComponent(feed.id) : base;
+  async function changeFeed(path, input) {
+    const result = await request(path, input);
+    if (state.circle?.id !== circleId) return;
+    updateCircle(result.circle);
+    if (modal.querySelector('[data-calendar-preview]') === root) closeModal();
+    render();
+  }
+  disposeCalendarPreview = bindCalendarPreview(modal, url => request(base + '/preview', { url }), {
+    feed,
+    save: values => changeFeed(feed ? target + '/edit' : target, feed ? { name: values.name } : values),
+    remove: () => changeFeed(target + '/remove', {})
+  });
 }
 
 async function selectCircle(id, reset = true, expectedRoute, focusDestination = false) {
@@ -498,9 +521,19 @@ const actions = {
   },
   "add-calendar"() {
     if (demo || !state.circle?.canManage) return;
-    const path = pathFor("calendar-feeds/preview");
-    showModal(calendarFeedDialog());
-    disposeCalendarPreview = bindCalendarPreview(modal, url => request(path, { url }));
+    openCalendarFeed();
+  },
+  "edit-calendar"(button) {
+    if (demo || !state.circle?.canManage) return;
+    const circleId = state.circle.id;
+    const route = state.route;
+    const path = pathFor('calendar-feeds/' + encodeURIComponent(button.dataset.id));
+    const generation = ++calendarDialogGeneration;
+    run(async () => {
+      const feed = await request(path);
+      if (state.circle?.id !== circleId || state.route !== route || generation !== calendarDialogGeneration) return;
+      openCalendarFeed(feed);
+    }, button);
   },
   "calendar-prev": () => selectedDate(-1),
   "calendar-next": () => selectedDate(1),
