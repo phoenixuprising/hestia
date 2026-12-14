@@ -327,6 +327,12 @@ h3 { font-size: 1.06rem; line-height: 1.3; }
 .account-card > p { margin: 9px 0 16px; color: var(--muted); }
 .account-card > .btn-link { margin: 7px 0 0; padding-left: 0; white-space: normal; text-align: left; }
 .account-card form > .btn-primary { width: fit-content; }
+.account-card .field small { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; line-height: 1.45; }
+.account-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+.account-browse { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; }
+.account-browse .btn-link { padding-left: 0; }
+.account-card > .account-guidance { margin: 12px 0 0; font-size: .875rem; line-height: 1.5; }
+.account-guidance a { text-decoration: underline; }
 
 dialog { width: min(95vw, 610px); max-height: 91dvh; padding: 0; color: var(--ink); border: 1px solid var(--line); background: var(--paper); border-radius: 18px; box-shadow: 0 20px 70px #14251b4f; }
 dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }
