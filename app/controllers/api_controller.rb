@@ -110,7 +110,8 @@ class ApiController < ActionController::API
 
   def create_calendar_feed
     member_id = calendar_feed_organizer
-    require!(input.keys.sort == %w[name url] && request.query_parameters.empty?, 400, "Send a calendar feed URL and source name.")
+    require!((input.keys - %w[name url visibility]).empty? && %w[name url].all? { |key| input.key?(key) } && request.query_parameters.empty?, 400, "Send a calendar feed URL, source name and visibility.")
+    require!(!input.key?("visibility") || %w[private public].include?(input["visibility"]), 400, "Choose Private or Public visibility.")
     url = text(input["url"], 4096, "Calendar feed URL", required: true)
     zone = Database.with_connection do |db|
       row = CircleStore.new(db).membership(params[:id], member_id)
@@ -130,7 +131,7 @@ class ApiController < ActionController::API
     write_circle(organizer: true) do |store, row, id, _accounts, db|
       raise failure if failure
       require!(row.fetch("time_zone") == zone, 409, "Circle time zone changed. Check the calendar again.")
-      CalendarFeedStore.new(db, row.fetch("id")).create(url, input["name"], events)
+      CalendarFeedStore.new(db, row.fetch("id")).create(url, input["name"], events, input.fetch("visibility", "private"))
       { circle: store.view(row, id) }
     end
   end
@@ -148,8 +149,9 @@ class ApiController < ActionController::API
 
   def edit_calendar_feed
     write_circle(organizer: true) do |store, row, id, _accounts, db|
-      require!(input.keys == ["name"] && request.query_parameters.empty?, 400, "Send only a source name.")
-      CalendarFeedStore.new(db, row.fetch("id")).rename(params[:key], input["name"])
+      require!((input.keys - %w[name visibility]).empty? && input.key?("name") && request.query_parameters.empty?, 400, "Send a source name and visibility.")
+      require!(!input.key?("visibility") || %w[private public].include?(input["visibility"]), 400, "Choose Private or Public visibility.")
+      CalendarFeedStore.new(db, row.fetch("id")).rename(params[:key], input["name"], input["visibility"])
       { circle: store.view(row, id) }
     end
   end

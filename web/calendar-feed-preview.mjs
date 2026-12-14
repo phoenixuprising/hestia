@@ -12,9 +12,11 @@ export function calendarFeedDialog(feed = null) {
     <p id="feed-status" role="status" aria-live="polite" aria-atomic="true"></p>
     <button class="btn btn-outline" type="button" data-feed-retry hidden>Retry</button>
     <label class="field"><span>Source name</span><input name="feed-name" required maxlength="200" autocomplete="off" aria-describedby="feed-name-hint" value="${esc(feed?.name || '')}"></label>
-    <p id="feed-name-hint">Choose a source name. Saved events stay private to this circle. This is an initial snapshot; automatic refresh is not enabled.</p>
+    <p id="feed-name-hint">Choose a source name. This is an initial snapshot; automatic refresh is not enabled.</p>
+    <label class="field"><span>Visibility</span><select name="feed-visibility"><option value="private" ${feed?.visibility !== 'public' ? 'selected' : ''}>Private</option><option value="public" ${feed?.visibility === 'public' ? 'selected' : ''}>Public</option></select></label>
+    <p>Private keeps events within this circle. Choosing Public publishes the source name, event title, date and time, summary, location and video link to anyone on the public calendar and direct links, never the public board. Private, confidential and unknown-class events stay private; cancellations and recurrence exceptions are respected. The feed URL, attendees and event identifiers are never published. Review the source before publishing. Returning to Private or removing the source revokes current copies, not copies others have saved.</p>
     <div class="dialog-actions">${feed ? '<button class="btn btn-outline" type="button" data-feed-remove>Remove calendar</button>' : ''}<button class="btn btn-outline" type="button" data-action="close">Close</button><button class="btn btn-primary" type="button" data-feed-save disabled>Save calendar</button></div>
-  </div>`, "Private calendar subscription");
+  </div>`, "Calendar subscription");
 }
 
 export function createCalendarPreview({ fetchPreview, update, delay = 350 }) {
@@ -69,6 +71,8 @@ export function bindCalendarPreview(modal, fetchPreview, { save, remove, feed } 
   const root = modal.querySelector("[data-calendar-preview]");
   const url = root.querySelector('[name="feed-url"]');
   const name = root.querySelector('[name="feed-name"]');
+  const visibility = root.querySelector('[name="feed-visibility"]');
+  visibility.value = feed?.visibility || 'private';
   const status = root.querySelector("#feed-status");
   const retry = root.querySelector("[data-feed-retry]");
   const saveButton = root.querySelector('[data-feed-save]');
@@ -101,9 +105,9 @@ export function bindCalendarPreview(modal, fetchPreview, { save, remove, feed } 
     spinner.hidden = false;
     status.textContent = removing ? 'Removing calendar…' : 'Saving calendar…';
     root.setAttribute('aria-busy', 'true');
-    for (const control of [url, name, saveButton, removeButton, retry]) if (control) control.disabled = true;
+    for (const control of [url, name, visibility, saveButton, removeButton, retry]) if (control) control.disabled = true;
     try {
-      await (removing ? remove() : save({ url: url.value, name: name.value }));
+      await (removing ? remove() : save({ url: url.value, name: name.value, visibility: visibility.value }));
     } catch (error) {
       if (!closed) status.textContent = error.message || 'Calendar could not be saved. Try again.';
     } finally {
@@ -111,7 +115,7 @@ export function bindCalendarPreview(modal, fetchPreview, { save, remove, feed } 
       if (!closed) {
         spinner.hidden = true;
         root.setAttribute('aria-busy', 'false');
-        for (const control of [url, name, removeButton, retry]) if (control) control.disabled = false;
+        for (const control of [url, name, visibility, removeButton, retry]) if (control) control.disabled = false;
         saveButton.disabled = !canSave;
       }
     }

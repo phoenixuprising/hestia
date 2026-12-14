@@ -295,7 +295,7 @@ function openCalendarFeed(feed = null) {
   }
   disposeCalendarPreview = bindCalendarPreview(modal, url => request(base + '/preview', { url }), {
     feed,
-    save: values => changeFeed(feed ? target + '/edit' : target, feed ? { name: values.name } : values),
+    save: values => changeFeed(feed ? target + '/edit' : target, feed ? { name: values.name, visibility: values.visibility } : values),
     remove: () => changeFeed(target + '/remove', {})
   });
 }

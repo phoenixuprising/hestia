@@ -13,9 +13,14 @@ class PublicationStore
     rows = if calendar
       date, id = cursor.split("/", 2)
       require!(cursor.empty? || (date?(date) && id.present?), 400, "Invalid page cursor.")
-      @db.execute(<<~SQL, [date.to_s, id.to_s, PAGE_SIZE + 1])
-        SELECT #{COLUMNS} FROM publications
-        WHERE date<>'' AND (date,id)>(?,?) ORDER BY date,id LIMIT ?
+      @db.execute(<<~SQL, [date.to_s, id.to_s, Time.now.to_i, date.to_s, id.to_s, PAGE_SIZE + 1])
+        SELECT #{COLUMNS}, '' AS feed_id, '' AS event_key FROM publications
+        WHERE date<>'' AND (date,id)>(?,?)
+        UNION ALL
+        SELECT e.id, '' AS circle_id, '' AS record_id, e.date, e.payload, e.feed_id, e.event_key
+        FROM public_calendar_events e JOIN calendar_feeds f ON f.id=e.feed_id
+        WHERE f.visibility='public' AND e.expires_at>=? AND (e.date,e.id)>(?,?)
+        ORDER BY date,id LIMIT ?
       SQL
     else
       @db.execute("SELECT #{COLUMNS} FROM publications WHERE id>? ORDER BY id LIMIT ?",
@@ -31,6 +36,10 @@ class PublicationStore
 
   def find(id)
     row = @db.get_first_row("SELECT #{COLUMNS} FROM publications WHERE id=?", [id])
+    row ||= @db.get_first_row(<<~SQL, [id, Time.now.to_i])
+      SELECT e.* FROM public_calendar_events e JOIN calendar_feeds f ON f.id=e.feed_id
+      WHERE e.id=? AND f.visibility='public' AND e.expires_at>=?
+    SQL
     require!(row, 404, "Public listing not found.")
     public_data(row)
   end
@@ -73,6 +82,11 @@ class PublicationStore
   end
 
   private def public_data(row)
+    if row["feed_id"].present?
+      payload = StorageEncryption.decrypt(row.fetch("payload"), "public_calendar_events", *row.values_at("feed_id", "event_key", "id"))
+      return payload.slice("sourceName", "title", "summary", "time", "allDay", "endDate", "endTime", "location", "videoLink")
+        .merge("id" => row.fetch("id"), "date" => row.fetch("date"), "visibility" => "public")
+    end
     payload = StorageEncryption.decrypt(row.fetch("payload"), "publications", *row.values_at("circle_id", "record_id", "date"))
     row.slice("id", "date").merge(payload.slice("title", "summary", "time"))
   end

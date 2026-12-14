@@ -20,7 +20,7 @@ if %w[fresh upgrade].include?(mode)
   end
   2.times { Database.prepare! }
   Database.with_connection do |db|
-    raise "Wrong baseline" unless db.execute("SELECT version FROM hestia_schema_migrations ORDER BY version").pluck("version") == ["001_encrypted", "002_calendar_feeds"]
+    raise "Wrong baseline" unless db.execute("SELECT version FROM hestia_schema_migrations ORDER BY version").pluck("version") == ["001_encrypted", "002_calendar_feeds", "003_public_calendar_events"]
     if mode == "upgrade"
       raise "Existing encrypted workspace changed" unless db.get_first_value("SELECT workspace FROM circles WHERE id='synthetic-preserved-circle'") == previous_workspace
       raise "Feed table missing" unless db.get_first_value("SELECT count(*) FROM calendar_feeds") == 0
