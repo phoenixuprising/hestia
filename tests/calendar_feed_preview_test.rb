@@ -95,6 +95,7 @@ class CalendarFeedPreviewTest < Minitest::Test
   def test_distinguishes_html_and_sign_in_pages_without_returning_page_content
     ["<!DOCTYPE html><html>PRIVATE-SENTINEL</html>", "\uFEFF \n<html><body>PRIVATE-SENTINEL</body></html>",
       "<!-- synthetic sign-in page -->\n<html>PRIVATE-SENTINEL</html>",
+      "<!-- synthetic sign-in page --!>\n<html>PRIVATE-SENTINEL</html>",
       " \t<!-- first -->\n<!-- second\ncomment -->\t<HTML>PRIVATE-SENTINEL</HTML>",
       '<form action="/login">PRIVATE-SENTINEL</form>'].each do |bytes|
       result = parse(bytes)
