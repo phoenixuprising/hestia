@@ -6,6 +6,7 @@ require "uri"
 require "tzinfo"
 require_relative "domain_error"
 require_relative "calendar_feed_preview"
+require_relative "calendar_feed_fetcher"
 
 # Offline subset: IANA time zones (embedded definitions are not authoritative),
 # DATE/DATE-TIME, daily/weekly RRULE with INTERVAL, COUNT/UNTIL, BYDAY and WKST.
@@ -36,17 +37,28 @@ class CalendarFeedSchedule
     end
   end
 
-  def self.parse(bytes, time_zone:, source_url:, now: Time.now.utc)
-    new.parse(bytes, time_zone: time_zone, source_url: source_url, now: now)
+  def self.load(source_url, time_zone:, now: Time.now.utc)
+    targets = []
+    bytes = CalendarFeedFetcher.fetch(source_url) do |target|
+      targets << target unless targets.include?(target)
+      raise DomainError.new(422, ERROR_MESSAGE) if targets.length > 4
+    end
+    parse(bytes, time_zone: time_zone, source_url: source_url, source_urls: targets.empty? ? nil : targets, now: now)
   end
 
-  def parse(bytes, time_zone:, source_url:, now:)
+  def self.parse(bytes, time_zone:, source_url:, source_urls: nil, now: Time.now.utc)
+    new.parse(bytes, time_zone: time_zone, source_url: source_url, source_urls: source_urls, now: now)
+  end
+
+  def parse(bytes, time_zone:, source_url:, source_urls: nil, now:)
     invalid! unless CalendarFeedPreview.parse(bytes).kind == :calendar
     invalid! unless source_url.is_a?(String) && !source_url.empty? && source_url.bytesize <= 4096
     @zone = TZInfo::Timezone.get(time_zone)
     @now = now.getutc
     @limit = @now + HORIZON_DAYS * 86_400
-    @source_urls = [source_url, source_url.sub(/\Awebcal:/i, "https:")].uniq
+    targets = source_urls || [source_url]
+    invalid! unless targets.length.between?(1, 4) && targets.all? { |url| url.is_a?(String) && url.bytesize <= 4096 }
+    @source_urls = (targets + [source_url]).uniq.flat_map { |url| [url, url.sub(/\Awebcal:/i, "https:"), url.sub(/\Ahttps:/i, "webcal:")] }.uniq
     @steps = 0
     @output_count = 0
     @output_bytes = 2
@@ -239,7 +251,7 @@ class CalendarFeedSchedule
       restricted: restricted, rule: rule && recurrence_rule(rule, start), exclusions: exclusions.map(&:identity).to_set,
       explicit_length: !!(finish || duration),
       fields: {
-        "title" => text(one(properties, "SUMMARY")&.last || "Untitled event", 500),
+        "title" => text(one(properties, "SUMMARY")&.last || "Untitled event", 500).then { |title| title.empty? ? "Untitled event" : title },
         "description" => text(one(properties, "DESCRIPTION")&.last.to_s, 16_000),
         "location" => text(one(properties, "LOCATION")&.last.to_s, 2000),
         "videoLink" => conference(properties)
@@ -301,7 +313,7 @@ class CalendarFeedSchedule
         master
       end
       actual = override ? row[:start] : start
-      projected = project(row, actual, identity, master[:restricted])
+      projected = project(row, actual, master[:rule] ? identity : nil, master[:restricted])
       if projected
         @output_bytes += self.class.serialized_bytes(projected) + (@output_count.zero? ? 0 : 1)
         invalid! if @output_bytes > MAX_SNAPSHOT_BYTES
@@ -358,21 +370,24 @@ class CalendarFeedSchedule
     return if from > @limit || (finish > from ? finish <= @now : from < @now)
     local = @zone.utc_to_local(from)
     ending = @zone.utc_to_local(finish)
-    id = Digest::SHA256.hexdigest([row[:uid], identity].join("\0"))
+    id = Digest::SHA256.hexdigest(identity ? [row[:uid], identity].join("\0") : row[:uid])
     row[:fields].merge(
       "id" => id, "key" => id, "date" => start.all_day ? start.wall.strftime("%F") : local.strftime("%F"),
       "time" => start.all_day ? "" : local.strftime("%H:%M"), "allDay" => start.all_day,
       "endDate" => start.all_day ? (start.wall.to_date + row[:length] / 86_400).strftime("%F") : ending.strftime("%F"),
       "endTime" => start.all_day ? "" : ending.strftime("%H:%M"),
       "startsAt" => from.iso8601, "endsAt" => finish.iso8601,
+      **(start.all_day ? {} : { "timeZone" => @zone.identifier }),
       "restricted" => restricted || row[:restricted]
     )
   end
 
   def text(value, limit)
     value = value.gsub(/\\([nN,;\\])/) { Regexp.last_match(1).match?(/[nN]/) ? "\n" : Regexp.last_match(1) }
-    @source_urls.each { |url| value = value.gsub(url, "") }
-    value.gsub(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/, "").strip.each_char.take(limit).join
+    return "" if @source_urls.any? { |url| value.include?(url) }
+    value = value.gsub(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/, "")
+    return "" if @source_urls.any? { |url| value.include?(url) }
+    value.strip.each_char.take(limit).join
   end
 
   def conference(properties)

@@ -16,7 +16,7 @@ require_relative "../config/environment"
 class CalendarFeedHttpTest < Minitest::Test
   def stub(object, method, replacement)
     original = object.method(method)
-    object.define_singleton_method(method) { |*args| replacement.call(*args) }
+    object.define_singleton_method(method) { |*args, &block| replacement.call(*args, &block) }
     yield
   ensure
     object.define_singleton_method(method, original)
@@ -74,6 +74,296 @@ class CalendarFeedHttpTest < Minitest::Test
     end
   end
 
+  def refresh_row(feed)
+    Database.with_connection { |db| db.get_first_row("SELECT * FROM calendar_feeds WHERE id=?", [feed]) }
+  end
+
+  def test_redirect_credentials_are_transient_and_public_link_survives_single_event_move
+    urls = (0..3).map { |index| "https://calendar.example.test/feed-#{index}?bearer=synthetic-#{index}" }
+    configured_url = urls.first.sub(".test/", ".test:443/")
+    bytes = scheduled_calendar
+    fetcher = ->(url, &target) do
+      assert_equal configured_url, url
+      urls.each { |value| target&.call(value) }
+      bytes
+    end
+    stub(CalendarFeedFetcher, :fetch, fetcher) do
+      [false, true, true].each_with_index do |refresh, index|
+        aliases = (urls + [configured_url]).flat_map { |url| [url, url.sub("https:", "webcal:")] }
+        protected = aliases[index * 2]
+        nested = protected.sub("calendar", "cal#{protected}endar")
+        bytes = scheduled_calendar.sub("SUMMARY:Synthetic gathering", "SUMMARY:#{nested}")
+          .sub(/DESCRIPTION:[^\r]+/, "DESCRIPTION:#{aliases.join(' ')}")
+          .sub(/CONFERENCE[^\r]+/, "LOCATION:#{protected}\r\nCONFERENCE;VALUE=URI:#{protected}")
+        if refresh
+          bytes = bytes.sub("T120000Z", "T160000Z").sub("T130000Z", "T170000Z")
+          Database.write { |db| db.execute("UPDATE calendar_feeds SET last_attempt_at=NULL,next_refresh_at=0 WHERE id=?", [@redirect_feed]) }
+          if index == 1
+            response = post("#{subscription_path}/#{@redirect_feed}/refresh", {})
+            assert_equal 200, response.status, response.body
+          else
+            assert CalendarFeedRefresh.refresh_due
+          end
+        else
+          response = post(subscription_path, { url: configured_url, name: "Synthetic redirect", visibility: "public" })
+          assert_equal 200, response.status, response.body
+          @redirect_feed = JSON.parse(response.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+        end
+        member = get("/api/circles/#{@circle}").body
+        public_body = get("/api/public-listings?calendar=1", cookie: nil).body
+        listing = JSON.parse(public_body).fetch("listings").first
+        @redirect_direct ||= "/api/public-listings/#{listing.fetch('id')}"
+        direct = get(@redirect_direct, cookie: nil)
+        assert_equal 200, direct.status
+        assert_equal listing, JSON.parse(direct.body)
+        assert_equal "Untitled event", listing.fetch("title")
+        %w[summary location videoLink].each { |field| assert_equal "", listing.fetch(field) }
+        aliases.each { |secret| [member, public_body, direct.body].each { |payload| refute_includes payload, secret } }
+        assert_equal "16:00", JSON.parse(direct.body).fetch("time") if refresh
+        Database.with_connection do |db|
+          row = db.get_first_row("SELECT * FROM calendar_feeds WHERE id=?", [@redirect_feed])
+          config = StorageEncryption.decrypt(row.fetch("config"), "calendar_feeds", @circle, @redirect_feed, "config")
+          snapshot = StorageEncryption.decrypt(row.fetch("snapshot"), "calendar_feeds", @circle, @redirect_feed, "snapshot")
+          urls.drop(1).each { |secret| refute_includes config, secret }
+          aliases.each { |secret| refute_includes snapshot, secret }
+        end
+      end
+    end
+  end
+
+  def test_manual_refresh_updates_without_exposing_urls_and_is_throttled
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    before = refresh_row(feed)
+    assert_equal before.fetch("last_success_at") + CalendarFeedRefresh::INTERVAL, before.fetch("next_refresh_at")
+    stub(CalendarFeedFetcher, :fetch, ->(_) {
+      refute ActiveRecord::Base.connection_pool.active_connection?
+      scheduled_calendar.sub("Synthetic gathering", "Updated synthetic gathering")
+    }) do
+      response = post("#{subscription_path}/#{feed}/refresh", {})
+      assert_equal 200, response.status, response.body
+      assert_includes response.body, "Updated synthetic gathering"
+      refute_includes response.body, "private-token"
+      summary = JSON.parse(response.body).fetch("circle").fetch("calendarFeeds").first
+      assert_equal "success", summary.fetch("lastCheckStatus")
+      assert summary.fetch("lastAttemptAt")
+      assert_equal 429, post("#{subscription_path}/#{feed}/refresh", {}).status
+      Security::ATTEMPTS.clear
+      assert_equal 429, post("#{subscription_path}/#{feed}/refresh", {}).status
+    end
+  end
+
+  def test_refresh_authorization_before_fetch_and_after_revocation
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    path = "#{subscription_path}/#{feed}/refresh"
+    stub(CalendarFeedFetcher, :fetch, ->(_) { flunk "Unauthorized fetch" }) do
+      assert_equal 401, post(path, {}, cookie: nil).status
+      assert_equal 400, post(path, { url: "https://example.test" }).status
+      assert_equal 400, post(path + "?extra=1", {}).status
+      assert_equal 404, post("#{subscription_path}/missing/refresh", {}).status
+      set_role("member")
+      assert_equal 403, post(path, {}).status
+      set_role("organizer")
+    end
+    original = refresh_row(feed).fetch("snapshot")
+    stub(CalendarFeedFetcher, :fetch, ->(_) {
+      set_role("member")
+      calendar
+    }) { assert_equal 403, post(path, {}).status }
+    assert_equal original, refresh_row(feed).fetch("snapshot")
+    set_role("organizer")
+    Security::ATTEMPTS.clear
+    Database.write { |db| db.execute("UPDATE calendar_feeds SET last_attempt_at=NULL WHERE id=?", [feed]) }
+    stub(CalendarFeedFetcher, :fetch, ->(_) {
+      Database.write { |db| db.execute("DELETE FROM sessions") }
+      calendar
+    }) { assert_equal 401, post(path, {}).status }
+    assert_equal original, refresh_row(feed).fetch("snapshot")
+  end
+
+  def test_scheduled_claims_recovery_failures_and_public_withdrawal
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    post("#{subscription_path}/#{feed}/edit", { name: "Synthetic public", visibility: "public" })
+    due = refresh_row(feed).fetch("next_refresh_at")
+    assert_nil Database.write { |db| CalendarFeedRefresh.claim(db, now: due - 1) }
+    claim = Database.write { |db| CalendarFeedRefresh.claim(db, now: due) }
+    assert_equal due, refresh_row(feed).fetch("last_due_at")
+    assert_nil Database.write { |db| CalendarFeedRefresh.claim(db, now: due) }
+    assert_equal due + CalendarFeedRefresh::INTERVAL, refresh_row(feed).fetch("next_refresh_at")
+    snapshot = refresh_row(feed).fetch("snapshot")
+    stub(CalendarFeedFetcher, :fetch, ->(_) {
+      refute ActiveRecord::Base.connection_pool.active_connection?
+      "not a calendar"
+    }) do
+      failure = CalendarFeedRefresh.fetch(claim, now: due)
+      assert_equal({ failed: true }, failure)
+      assert_equal :failed, Database.write { |db| CalendarFeedRefresh.finish(db, claim, failure, now: due) }
+    end
+    assert_equal snapshot, refresh_row(feed).fetch("snapshot")
+    assert_equal "failed", refresh_row(feed).fetch("last_check_status")
+    assert_equal 1, Database.with_connection { |db| db.get_first_value("SELECT count(*) FROM public_calendar_events") }
+    retry_at = due + CalendarFeedRefresh::INTERVAL
+    crashed = Database.write { |db| CalendarFeedRefresh.claim(db, now: retry_at) }
+    recovered = Database.write { |db| CalendarFeedRefresh.claim(db, now: retry_at + CalendarFeedRefresh::INTERVAL) }
+    assert_equal :superseded, Database.write { |db| CalendarFeedRefresh.finish(db, crashed, { events: [] }) }
+    assert_equal :success, Database.write { |db| CalendarFeedRefresh.finish(db, recovered, { events: [] }) }
+    assert_equal 0, Database.with_connection { |db| db.get_first_value("SELECT count(*) FROM public_calendar_events") }
+    assert_equal retry_at + 2 * CalendarFeedRefresh::INTERVAL, refresh_row(feed).fetch("next_refresh_at")
+  end
+
+  def test_edit_remove_and_newer_attempt_supersede_inflight_results
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    now = Security.now
+    claim = Database.write { |db| CalendarFeedRefresh.claim(db, circle_id: @circle, id: feed, now: now) }
+    newer = Database.write { |db| CalendarFeedRefresh.claim(db, circle_id: @circle, id: feed, now: now + 60_000) }
+    assert_equal :superseded, Database.write { |db| CalendarFeedRefresh.finish(db, claim, { events: [] }) }
+    post("#{subscription_path}/#{feed}/edit", { name: "Edited", visibility: "private" })
+    assert_equal :superseded, Database.write { |db| CalendarFeedRefresh.finish(db, newer, { events: [] }) }
+    assert_equal "Edited", JSON.parse(get("#{subscription_path}/#{feed}").body).fetch("name")
+    removed = Database.write { |db| CalendarFeedRefresh.claim(db, circle_id: @circle, id: feed, now: now + 120_000) }
+    post("#{subscription_path}/#{feed}/remove", {})
+    assert_equal :superseded, Database.write { |db| CalendarFeedRefresh.finish(db, removed, { events: [] }) }
+    assert_nil refresh_row(feed)
+  end
+
+  def test_scheduled_refresh_runs_without_browser_and_loading_environment_does_not_start_worker
+    refute Thread.list.any? { |thread| thread.name == "calendar-feed-refresh" }
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    Database.write { |db| db.execute("UPDATE calendar_feeds SET next_refresh_at=0 WHERE id=?", [feed]) }
+    stub(CalendarFeedFetcher, :fetch, ->(_) {
+      refute ActiveRecord::Base.connection_pool.active_connection?
+      scheduled_calendar.sub("Synthetic gathering", "Scheduled synthetic update")
+    }) { assert CalendarFeedRefresh.refresh_due }
+    assert_includes get("/api/circles/#{@circle}").body, "Scheduled synthetic update"
+    refute CalendarFeedRefresh.refresh_due
+    set_role("member")
+    response = get("/api/circles/#{@circle}").body
+    refute_includes response, "lastCheckStatus"
+    refute_includes response, "lastAttemptAt"
+  end
+
+  def test_refresh_reconciles_updates_restrictions_cancellations_and_failures
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    post("#{subscription_path}/#{feed}/edit", { name: "Public synthetic", visibility: "public" })
+    copy_id = Database.with_connection { |db| db.get_first_value("SELECT id FROM public_calendar_events") }
+    [
+      [scheduled_calendar.sub("Synthetic gathering", "Changed synthetic title"), "success", 1],
+      [CalendarFeedFetcher::Error.new(:temporary), "failed", 1],
+      [scheduled_calendar.sub("END:VEVENT", "RRULE:FREQ=MONTHLY\r\nEND:VEVENT"), "failed", 1],
+      [scheduled_calendar.sub("SUMMARY:", "CLASS:PRIVATE\r\nSUMMARY:"), "success", 0],
+      [scheduled_calendar, "success", 1],
+      [scheduled_calendar.sub("SUMMARY:", "STATUS:CANCELLED\r\nSUMMARY:"), "success", 0]
+    ].each do |bytes, status, copies|
+      before = refresh_row(feed)
+      Database.write { |db| db.execute("UPDATE calendar_feeds SET next_refresh_at=0 WHERE id=?", [feed]) }
+      stub(CalendarFeedFetcher, :fetch, ->(_) { raise bytes if bytes.is_a?(Exception); bytes }) { assert CalendarFeedRefresh.refresh_due }
+      after = refresh_row(feed)
+      assert_equal status, after.fetch("last_check_status")
+      assert_equal after.fetch("last_attempt_at") + CalendarFeedRefresh::INTERVAL, after.fetch("next_refresh_at")
+      assert_equal copies, Database.with_connection { |db| db.get_first_value("SELECT count(*) FROM public_calendar_events") }
+      if status == "failed"
+        assert_equal before.fetch("snapshot"), after.fetch("snapshot")
+        assert_equal before.fetch("last_success_at"), after.fetch("last_success_at")
+      elsif copies == 1 && bytes.include?("Changed synthetic title")
+        copy = get("/api/public-listings/#{copy_id}", cookie: nil)
+        assert_equal 200, copy.status
+        assert_includes copy.body, "Changed synthetic title"
+      end
+    end
+    assert_equal 404, get("/api/public-listings/#{copy_id}", cookie: nil).status
+  end
+
+  def test_refresh_denies_removed_members_even_when_fetch_fails
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    snapshot = refresh_row(feed).fetch("snapshot")
+    stub(CalendarFeedFetcher, :fetch, ->(_) {
+      Database.write { |db| db.execute("DELETE FROM members") }
+      raise CalendarFeedFetcher::Error.new(:temporary)
+    }) { assert_equal 404, post("#{subscription_path}/#{feed}/refresh", {}).status }
+    assert_equal snapshot, refresh_row(feed).fetch("snapshot")
+    stub(CalendarFeedFetcher, :fetch, ->(_) { flunk "Nonmember must not fetch" }) do
+      assert_equal 404, post("#{subscription_path}/#{feed}/refresh", {}).status
+      assert_equal 404, post("/api/circles/missing/calendar-feeds/#{feed}/refresh", {}).status
+    end
+  end
+
+  def test_scheduler_shutdown_waits_for_inflight_work_and_stops_claiming
+    started = Queue.new
+    release = Queue.new
+    calls = 0
+    scheduler = CalendarFeedRefreshScheduler.new
+    stub(CalendarFeedRefresh, :refresh_due, -> {
+      calls += 1
+      started << true
+      release.pop
+      true
+    }) do
+      scheduler.start
+      Timeout.timeout(2) { started.pop }
+      stopper = Thread.new { scheduler.stop }
+      refute stopper.join(0.02), "shutdown must wait for the in-flight operation"
+      release << true
+      assert stopper.join(2), "shutdown must join its worker"
+      assert_equal 1, calls
+      refute Thread.list.any? { |thread| thread.name == "calendar-feed-refresh" }
+    end
+  ensure
+    release << true if release
+    scheduler&.stop
+  end
+
+  def test_backfill_is_bounded_and_due_selection_is_indexed
+    now = Security.now
+    Database.write do |db|
+      103.times do |index|
+        id = "synthetic-backfill-#{index}"
+        config = StorageEncryption.encrypt(JSON.generate({ url: "https://calendar.example.test/feed", name: "Synthetic backfill" }), "calendar_feeds", @circle, id, "config")
+        snapshot = StorageEncryption.encrypt("[]", "calendar_feeds", @circle, id, "snapshot")
+        db.execute("INSERT INTO calendar_feeds (id,circle_id,config,snapshot,last_success_at,created_at) VALUES (?,?,?,?,?,?)", [id, @circle, config, snapshot, now, now])
+      end
+      assert_nil CalendarFeedRefresh.claim(db, now: now)
+      assert_equal 3, db.get_first_value("SELECT count(*) FROM calendar_feeds WHERE next_refresh_at IS NULL")
+      assert_nil CalendarFeedRefresh.claim(db, now: now)
+      assert_equal 0, db.get_first_value("SELECT count(*) FROM calendar_feeds WHERE next_refresh_at IS NULL")
+      assert_equal 103, db.get_first_value("SELECT count(*) FROM calendar_feeds WHERE next_refresh_at=?", [now + CalendarFeedRefresh::INTERVAL])
+      plan = db.execute("EXPLAIN QUERY PLAN SELECT * FROM calendar_feeds WHERE next_refresh_at<=? ORDER BY next_refresh_at,id LIMIT 1", [now])
+      assert_includes JSON.generate(plan), "calendar_feeds_due_order"
+    end
+  end
+
+  def test_actual_puma_boot_refreshes_without_http_and_shuts_down
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    Database.write { |db| db.execute("UPDATE calendar_feeds SET next_refresh_at=NULL,last_success_at=0 WHERE id=?", [feed]) }
+    children = []
+    2.times do |index|
+      log = File.join(SANDBOX, "puma-smoke-#{index}.log")
+      pid = Process.spawn({ "RUBYOPT" => "-r#{Rails.root.join('tests/support/calendar_refresh_puma_fetch.rb')}", "PORT" => "0" },
+        "bundle", "exec", "puma", "-C", "config/puma.rb", out: log, err: log)
+      children << [pid, log]
+    end
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 12
+    loop do
+      booted = children.all? { |_, log| File.exist?(log) && File.read(log).include?("Use Ctrl-C to stop") }
+      break if booted && refresh_row(feed).fetch("last_check_status") == "success" && refresh_row(feed).fetch("refresh_attempt") > 0
+      flunk "Puma hooks did not refresh the due synthetic feed" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      sleep 0.05
+    end
+    assert_includes get("/api/circles/#{@circle}").body, "Offline Puma scheduled update"
+    assert_equal 1, refresh_row(feed).fetch("refresh_attempt")
+    until children.empty?
+      pid, log = children.first
+      Process.kill("TERM", pid)
+      Timeout.timeout(5) { Process.wait(pid) }
+      children.shift
+      assert($?.success? || $?.termsig == Signal.list.fetch("TERM"), File.read(log))
+      refute_includes File.read(log), "ThreadError"
+    end
+  ensure
+    children&.each do |pid, _|
+      Process.kill("TERM", pid) rescue nil
+      Process.wait(pid) rescue nil
+    end
+  end
+
   def test_create_public_feed_and_enforce_organizer_controls
     stub(CalendarFeedFetcher, :fetch, ->(_) { scheduled_calendar }) do
       response = post(subscription_path, { url: "https://calendar.example.test/private-token", name: "Public source", visibility: "public" })
@@ -97,6 +387,13 @@ class CalendarFeedHttpTest < Minitest::Test
     assert_equal 1, list.length
     copy = list.first
     assert_equal "Public source", copy.fetch("sourceName")
+    member = JSON.parse(get("/api/circles/#{@circle}").body).fetch("calendarEvents").first
+    assert_equal member.fetch("startsAt"), copy.fetch("startsAt")
+    assert_equal member.fetch("endsAt"), copy.fetch("endsAt")
+    assert_equal member.fetch("timeZone"), copy.fetch("timeZone")
+    local = TZInfo::Timezone.get(copy.fetch("timeZone")).utc_to_local(Time.iso8601(copy.fetch("startsAt")))
+    assert_equal member.fetch("date"), local.strftime("%F")
+    assert_equal member.fetch("time"), local.strftime("%H:%M")
     assert_equal "public", copy.fetch("visibility")
     assert_equal "https://video.example.test/room", copy.fetch("videoLink")
     refute_includes JSON.generate(copy), "private-token"
@@ -207,7 +504,7 @@ class CalendarFeedHttpTest < Minitest::Test
       row = db.get_first_row("SELECT * FROM calendar_feeds WHERE id=?", [id])
       assert_equal "private", row.fetch("visibility")
       assert_equal 1, row.fetch("generation")
-      assert_nil row.fetch("next_refresh_at")
+      assert_equal row.fetch("last_success_at") + CalendarFeedRefresh::INTERVAL, row.fetch("next_refresh_at")
       assert_equal 0, row.fetch("refresh_attempt")
       %w[config snapshot].each do |column|
         refute_includes row.fetch(column), "Synthetic"

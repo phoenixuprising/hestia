@@ -523,6 +523,18 @@ const actions = {
     if (demo || !state.circle?.canManage) return;
     openCalendarFeed();
   },
+  "refresh-calendar"(button) {
+    if (demo || !state.circle?.canManage) return;
+    const circleId = state.circle.id;
+    const route = state.route;
+    const path = pathFor('calendar-feeds/' + encodeURIComponent(button.dataset.id) + '/refresh');
+    run(async () => {
+      const result = await request(path, {});
+      if (state.circle?.id !== circleId || state.route !== route) return;
+      updateCircle(result.circle);
+      render();
+    }, button);
+  },
   "edit-calendar"(button) {
     if (demo || !state.circle?.canManage) return;
     const circleId = state.circle.id;

@@ -124,7 +124,7 @@ class ApiController < ActionController::API
     Security.throttle!("calendar-save:#{member_id}", 20, 60)
     events = failure = nil
     begin
-      events = CalendarFeedSchedule.parse(CalendarFeedFetcher.fetch(url), time_zone: zone, source_url: url)
+      events = CalendarFeedSchedule.load(url, time_zone: zone)
     rescue DomainError => error
       failure = error
     end
@@ -145,6 +145,25 @@ class ApiController < ActionController::API
       CalendarFeedStore.new(db, row.fetch("id")).details(params[:key])
     end
     render json: payload
+  end
+
+  def refresh_calendar_feed
+    member_id = calendar_feed_organizer
+    require!(input.empty? && request.query_parameters.empty?, 400, "Send an empty refresh request.")
+    Security.throttle!("calendar-refresh:#{member_id}", 20, 60)
+    Security.throttle!("calendar-refresh-feed:#{params[:id]}:#{params[:key]}", 1, 60)
+    claim = Database.write do |db|
+      id = require_session(db).fetch("id")
+      row = CircleStore.new(db).membership(params[:id], id)
+      require!(row["role"] == "organizer", 403, "Only organizers can manage the circle.")
+      CalendarFeedRefresh.claim(db, circle_id: row.fetch("id"), id: params[:key])
+    end
+    require!(claim, 404, "Calendar feed not found.")
+    result = CalendarFeedRefresh.fetch(claim)
+    write_circle(organizer: true) do |store, row, id, _accounts, db|
+      CalendarFeedRefresh.finish(db, claim, result)
+      { circle: store.view(row, id) }
+    end
   end
 
   def edit_calendar_feed

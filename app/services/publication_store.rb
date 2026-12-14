@@ -84,7 +84,7 @@ class PublicationStore
   private def public_data(row)
     if row["feed_id"].present?
       payload = StorageEncryption.decrypt(row.fetch("payload"), "public_calendar_events", *row.values_at("feed_id", "event_key", "id"))
-      return payload.slice("sourceName", "title", "summary", "time", "allDay", "endDate", "endTime", "location", "videoLink")
+      return payload.slice("sourceName", "title", "summary", "time", "allDay", "endDate", "endTime", "startsAt", "endsAt", "timeZone", "location", "videoLink")
         .merge("id" => row.fetch("id"), "date" => row.fetch("date"), "visibility" => "public")
     end
     payload = StorageEncryption.decrypt(row.fetch("payload"), "publications", *row.values_at("circle_id", "record_id", "date"))

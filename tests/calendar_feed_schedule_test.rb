@@ -51,17 +51,47 @@ class CalendarFeedScheduleTest < Minitest::Test
       "X-SECRET:PRIVATE-SENTINEL", "CONFERENCE;VALUE=URI;FEATURE=VIDEO:https://meet.example.invalid/room"))
     row = parse(bytes).fetch(0)
     assert_equal "Café, pantry", row["title"]
-    assert_equal "Line one\nLine two", row["description"]
-    assert_equal "Fixture hall", row["location"]
+    assert_equal "", row["description"]
+    assert_equal "", row["location"]
     assert_equal "https://meet.example.invalid/room", row["videoLink"]
     assert_equal false, row["restricted"]
-    assert_equal %w[allDay date description endDate endTime endsAt id key location restricted startsAt time title videoLink], row.keys.sort
+    assert_equal %w[allDay date description endDate endTime endsAt id key location restricted startsAt time timeZone title videoLink], row.keys.sort
     assert_equal "2026-01-05", row["date"]
     assert_equal "15:00", row["time"]
     assert_equal row["id"], row["key"]
     assert_match(/\A[0-9a-f]{64}\z/, row["id"])
     [SOURCE, "synthetic-series", "person@", "organizer@", "PRIVATE-SENTINEL"].each { |secret| refute_includes row.inspect, secret }
     assert_equal row, parse(bytes.freeze).first
+  end
+
+  def test_redacts_both_url_schemes_before_and_after_removing_invisible_characters
+    [SOURCE, SOURCE.sub("https:", "webcal:")].each do |source|
+      urls = [SOURCE, SOURCE.sub("https:", "webcal:")]
+      disguised = urls.map { |url| url.sub("calendar", "cal\u200bendar") }
+      bytes = calendar(*event("SUMMARY:Safe #{(urls + disguised).join(' ')}",
+        "DESCRIPTION:Safe #{disguised.join(' ')}", "LOCATION:Safe #{urls.join(' ')}"))
+      row = CalendarFeedSchedule.parse(bytes, time_zone: "UTC", source_url: source, now: NOW).first
+      assert_equal "Untitled event", row.fetch("title")
+      %w[description location].each { |field| assert_equal "", row.fetch(field) }
+      urls.each { |url| refute_includes JSON.generate(row), url }
+    end
+  end
+
+  def test_single_event_identity_survives_reschedule_but_recurring_occurrences_remain_distinct
+    first = parse(calendar(*event("SUMMARY:Synthetic"))).first
+    moved = parse(calendar(*event("SUMMARY:Moved", start: "20260106T180000Z"))).first
+    assert_equal first.fetch("id"), moved.fetch("id")
+    refute_equal first.fetch("startsAt"), moved.fetch("startsAt")
+    recurring = parse(calendar(*event("RRULE:FREQ=DAILY;COUNT=2")))
+    assert_equal 2, recurring.map { |row| row.fetch("id") }.uniq.length
+  end
+
+  def test_redaction_drops_whole_fields_instead_of_recreating_protected_urls
+    nested = SOURCE.sub("calendar", "cal#{SOURCE}endar")
+    row = parse(calendar(*event("SUMMARY:#{nested}", "DESCRIPTION:#{nested}", "LOCATION:#{nested}"))).first
+    assert_equal "Untitled event", row.fetch("title")
+    assert_equal "", row.fetch("description")
+    assert_equal "", row.fetch("location")
   end
 
   def test_unfolds_utf8_and_keeps_nested_component_fields_out_of_events

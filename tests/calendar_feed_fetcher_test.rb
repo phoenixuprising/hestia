@@ -53,6 +53,21 @@ class CalendarFeedFetcherTest < Minitest::Test
     end
   end
 
+  def test_yields_only_validated_fetch_targets_with_at_most_four_targets
+    urls = (0..3).map { |index| "https://synthetic.example.test/feed-#{index}?bearer=synthetic-#{index}" }
+    transport = FakeTransport.new(urls.drop(1).map { |url| response(302, { "location" => url }) } + [response])
+    targets = []
+    result = Fetcher.fetch(urls.first, resolver: ->(_) { [PUBLIC_IP] }, transport: transport) { |url| targets << url }
+    assert_equal FEED, result
+    assert_equal urls, targets
+    transport = FakeTransport.new([response(302, { "location" => "https://127.0.0.1/private" })])
+    targets = []
+    assert_error(:inaccessible) do
+      Fetcher.fetch(urls.first, resolver: ->(_) { [PUBLIC_IP] }, transport: transport) { |url| targets << url }
+    end
+    assert_equal [urls.first], targets
+  end
+
   def test_invalid_urls_never_resolve_or_connect
     [nil, "http://calendar.example", "ftp://calendar.example", "https://user:secret@calendar.example",
       "https://calendar.example/#secret", "https://calendar.example/#", "https://calendar.example/\r\nsecret",
