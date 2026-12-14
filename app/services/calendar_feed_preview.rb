@@ -77,7 +77,7 @@ class CalendarFeedPreview
     scanner = StringScanner.new(text)
     scanner.skip(/\s*/)
     while scanner.scan(/<!--/)
-      return false unless scanner.scan_until(/-->/)
+      return false unless scanner.scan_until(/--!?>/)
       scanner.skip(/\s*/)
     end
     scanner.match?(HTML_START)
