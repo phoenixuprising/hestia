@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { testDatabase } from "./support/database.mjs";
 
 const exec = promisify(execFile);
-for (const mode of ["fresh", "plaintext", "tracked", "untracked-encrypted", "empty-encrypted", "empty-unversioned", "unknown-version", "wrong-key", "missing-key"]) {
+for (const mode of ["fresh", "upgrade", "plaintext", "tracked", "untracked-encrypted", "empty-encrypted", "empty-unversioned", "unknown-version", "wrong-key", "missing-key"]) {
   test("encrypted baseline safely handles " + mode + " storage", { timeout: 15000 }, async t => {
     const dir = await mkdtemp(path.join(tmpdir(), "hestia-storage-guard-"));
     t.after(() => rm(dir, { recursive: true, force: true }));

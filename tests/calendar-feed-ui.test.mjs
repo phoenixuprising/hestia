@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calendarFeedDialog, createCalendarPreview } from "../web/calendar-feed-preview.mjs";
+import { bindCalendarPreview, calendarFeedDialog, createCalendarPreview, validFeedName } from "../web/calendar-feed-preview.mjs";
 import { renderWorkspace } from "../web/views.mjs";
 
 function fixture() {
@@ -22,12 +22,15 @@ test("Calendar offers Add calendar only to organizers", () => {
   }
 });
 
-test("preview is accessible, editable and has no save or publish action", () => {
+test("preview is accessible, editable and starts with disabled private save", () => {
   const html = calendarFeedDialog();
   assert.match(html, /role="status" aria-live="polite"/);
   assert.match(html, /name="feed-name" required/);
   assert.match(html, /data-feed-retry hidden/);
-  assert.doesNotMatch(html, /type="submit"|data-form=|>Save|>Publish/);
+  assert.match(html, /data-feed-save disabled>Save calendar/);
+  assert.match(html, /data-feed-spinner/);
+  assert.match(html, /stay private/);
+  assert.doesNotMatch(html, /type="submit"|data-form=|>Publish/);
 });
 
 test("only the latest URL result applies and URL changes reset name and error", async () => {

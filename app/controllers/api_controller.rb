@@ -108,6 +108,60 @@ class ApiController < ActionController::API
     render json: { name: name }
   end
 
+  def create_calendar_feed
+    member_id = calendar_feed_organizer
+    require!(input.keys.sort == %w[name url] && request.query_parameters.empty?, 400, "Send a calendar feed URL and source name.")
+    url = text(input["url"], 4096, "Calendar feed URL", required: true)
+    zone = Database.with_connection do |db|
+      row = CircleStore.new(db).membership(params[:id], member_id)
+      require!(row["role"] == "organizer", 403, "Only organizers can manage the circle.")
+      store = CalendarFeedStore.new(db, row.fetch("id"))
+      store.validate_name(input["name"], url: url)
+      store.check_capacity!
+      row.fetch("time_zone")
+    end
+    Security.throttle!("calendar-save:#{member_id}", 20, 60)
+    events = failure = nil
+    begin
+      events = CalendarFeedSchedule.parse(CalendarFeedFetcher.fetch(url), time_zone: zone, source_url: url)
+    rescue DomainError => error
+      failure = error
+    end
+    write_circle(organizer: true) do |store, row, id, _accounts, db|
+      raise failure if failure
+      require!(row.fetch("time_zone") == zone, 409, "Circle time zone changed. Check the calendar again.")
+      CalendarFeedStore.new(db, row.fetch("id")).create(url, input["name"], events)
+      { circle: store.view(row, id) }
+    end
+  end
+
+  def calendar_feed_details
+    payload = Database.with_connection do |db|
+      id = require_session(db).fetch("id")
+      row = CircleStore.new(db).membership(params[:id], id)
+      require!(row["role"] == "organizer", 403, "Only organizers can manage the circle.")
+      require!(request.query_parameters.empty?, 400, "Open calendar feed details without query parameters.")
+      CalendarFeedStore.new(db, row.fetch("id")).details(params[:key])
+    end
+    render json: payload
+  end
+
+  def edit_calendar_feed
+    write_circle(organizer: true) do |store, row, id, _accounts, db|
+      require!(input.keys == ["name"] && request.query_parameters.empty?, 400, "Send only a source name.")
+      CalendarFeedStore.new(db, row.fetch("id")).rename(params[:key], input["name"])
+      { circle: store.view(row, id) }
+    end
+  end
+
+  def remove_calendar_feed
+    write_circle(organizer: true) do |store, row, id, _accounts, db|
+      require!(input.empty? && request.query_parameters.empty?, 400, "Send an empty removal request.")
+      CalendarFeedStore.new(db, row.fetch("id")).remove(params[:key])
+      { circle: store.view(row, id) }
+    end
+  end
+
   def change_circle
     write_circle { |store, row, id| store.change(row, id, input) }
   end
@@ -296,7 +350,7 @@ class ApiController < ActionController::API
       id = session["id"]
       row = store.membership(params[:id], id)
       require!(row["role"] == "organizer", 403, "Only organizers can manage the circle.") if organizer
-      yield store, row, id, accounts
+      yield store, row, id, accounts, db
     end
   end
 end

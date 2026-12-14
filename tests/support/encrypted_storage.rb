@@ -3,10 +3,28 @@ File.umask(0o077)
 Rails.application.initialize!
 
 mode = ARGV.fetch(0)
-if mode == "fresh"
+if %w[fresh upgrade].include?(mode)
+  previous_workspace = nil
+  if mode == "upgrade"
+    StorageEncryption.prepare!
+    Database.write do |db|
+      db.execute("CREATE TABLE hestia_schema_migrations (version TEXT PRIMARY KEY NOT NULL)")
+      db.execute("CREATE TABLE hestia_storage_key (id INTEGER PRIMARY KEY CHECK(id=1), verifier TEXT NOT NULL)")
+      db.execute("INSERT INTO hestia_storage_key (id,verifier) VALUES (1,?)", [StorageEncryption.encrypt(Database::KEY_CHECK, "key check")])
+      baseline = db.adapter == "PostgreSQL" ? "db/schema.postgresql.sql" : "db/schema.sql"
+      db.execute_batch(Rails.root.join(baseline).read)
+      db.execute("INSERT INTO hestia_schema_migrations VALUES (?)", [Database::BASELINE])
+      CircleStore.new(db).insert("synthetic-preserved-circle", "Synthetic circle", "UTC", { "synthetic" => [] })
+      previous_workspace = db.get_first_value("SELECT workspace FROM circles WHERE id='synthetic-preserved-circle'")
+    end
+  end
   2.times { Database.prepare! }
   Database.with_connection do |db|
-    raise "Wrong baseline" unless db.execute("SELECT version FROM hestia_schema_migrations").pluck("version") == ["001_encrypted"]
+    raise "Wrong baseline" unless db.execute("SELECT version FROM hestia_schema_migrations ORDER BY version").pluck("version") == ["001_encrypted", "002_calendar_feeds"]
+    if mode == "upgrade"
+      raise "Existing encrypted workspace changed" unless db.get_first_value("SELECT workspace FROM circles WHERE id='synthetic-preserved-circle'") == previous_workspace
+      raise "Feed table missing" unless db.get_first_value("SELECT count(*) FROM calendar_feeds") == 0
+    end
   end
 else
   if %w[wrong-key unknown-version].include?(mode)
