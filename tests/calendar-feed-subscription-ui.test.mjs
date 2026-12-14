@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bindCalendarPreview, calendarFeedDialog, createCalendarPreview, validFeedName } from '../web/calendar-feed-preview.mjs';
-import { renderWorkspace } from '../web/views.mjs';
+import { renderPublic, renderWorkspace } from '../web/views.mjs';
 
 const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -25,6 +25,25 @@ function modalFixture(edit = false) {
   };
   return { root, element, modal: { querySelector() { return root; } } };
 }
+
+test('visibility defaults private and public views show only released event fields', () => {
+  const dialog = calendarFeedDialog();
+  assert.match(dialog, /value="private" selected>Private/);
+  assert.match(dialog, /Choosing Public publishes/);
+  assert.match(dialog, /video link/);
+  assert.match(dialog, /Private, confidential and unknown-class/);
+  assert.match(calendarFeedDialog({ name: 'Source', visibility: 'public' }), /value="public" selected>Public/);
+  const listing = { id: 'opaque-id', title: '<Event>', sourceName: '<Source>', summary: '<Summary>',
+    date: '2030-03-12', time: '10:00', location: '<Location>', videoLink: 'https://video.example.test/room' };
+  for (const page of ['public-calendar', 'public-listing']) {
+    const html = renderPublic({ page, listings: [listing] }, false);
+    assert.match(html, /&lt;Source&gt; · Public/);
+    assert.match(html, /&lt;Summary&gt;/);
+    assert.match(html, /&lt;Location&gt;/);
+    assert.match(html, /Join video call/);
+    assert.doesNotMatch(html, /feed-url|edit-calendar|data-feed-private-url/);
+  }
+});
 
 test('save eligibility requires the latest successful preview and a valid non-URL name', async () => {
   let value;
@@ -64,7 +83,10 @@ test('save shows a spinner, retains names and errors, and closing scrubs private
   assert.equal(f.element('[data-feed-private-url]').textContent, 'https://calendar.example.test/private');
   const save = f.element('[data-feed-save]');
   assert.equal(save.disabled, false);
+  assert.equal(f.element('[name="feed-visibility"]').value, 'private');
+  f.element('[name="feed-visibility"]').value = 'public';
   save.dispatch('click');
+  assert.equal(submitted.visibility, 'public');
   assert.equal(f.element('[data-feed-spinner]').hidden, false);
   assert.equal(name.disabled, true);
   assert.equal(save.disabled, true);
@@ -102,7 +124,7 @@ test('create submits only the checked URL, with pending previews disabled and er
   assert.equal(save.disabled, false);
   save.dispatch('click');
   await tick();
-  assert.deepEqual(submitted, { url: url.value, name: 'Synthetic source' });
+  assert.deepEqual(submitted, { url: url.value, name: 'Synthetic source', visibility: 'private' });
   assert.equal(url.value, 'https://calendar.example.test/private');
   assert.equal(name.value, 'Synthetic source');
   assert.equal(f.element('#feed-status').textContent, 'Synthetic server validation');

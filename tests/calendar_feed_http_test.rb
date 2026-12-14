@@ -74,6 +74,117 @@ class CalendarFeedHttpTest < Minitest::Test
     end
   end
 
+  def test_create_public_feed_and_enforce_organizer_controls
+    stub(CalendarFeedFetcher, :fetch, ->(_) { scheduled_calendar }) do
+      response = post(subscription_path, { url: "https://calendar.example.test/private-token", name: "Public source", visibility: "public" })
+      assert_equal 200, response.status, response.body
+      feed = JSON.parse(response.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+      assert_equal "public", JSON.parse(get("#{subscription_path}/#{feed}").body).fetch("visibility")
+      set_role("member")
+      assert_equal 403, post(subscription_path, { url: "https://calendar.example.test/other", name: "Other", visibility: "public" }).status
+      assert_equal 403, post("#{subscription_path}/#{feed}/edit", { name: "Changed", visibility: "private" }).status
+      assert_equal 403, post("#{subscription_path}/#{feed}/remove", {}).status
+      assert_equal 403, get("#{subscription_path}/#{feed}").status
+      assert_equal 200, get("/api/public-listings?calendar=1", cookie: nil).status
+      assert_equal 401, get("/api/circles/#{@circle}", cookie: nil).status
+    end
+  end
+
+  def test_public_copies_are_calendar_only_and_revoke_immediately
+    feed = JSON.parse(save_feed.body).fetch("circle").fetch("calendarFeeds").first.fetch("id")
+    assert_equal 200, post("#{subscription_path}/#{feed}/edit", { name: "Public source", visibility: "public" }).status
+    list = JSON.parse(get("/api/public-listings?calendar=1", cookie: nil).body).fetch("listings")
+    assert_equal 1, list.length
+    copy = list.first
+    assert_equal "Public source", copy.fetch("sourceName")
+    assert_equal "public", copy.fetch("visibility")
+    assert_equal "https://video.example.test/room", copy.fetch("videoLink")
+    refute_includes JSON.generate(copy), "private-token"
+    refute_includes JSON.generate(copy), feed
+    refute_includes JSON.generate(copy), "synthetic-event"
+    refute copy.key?("event_key")
+    assert_empty JSON.parse(get("/api/public-listings", cookie: nil).body).fetch("listings")
+    direct = "/api/public-listings/#{copy.fetch('id')}"
+    assert_equal 200, get(direct, cookie: nil).status
+    assert_equal 404, get("/api/public-listings/#{feed}", cookie: nil).status
+    assert_equal 200, post("#{subscription_path}/#{feed}/edit", { name: "Renamed public", visibility: "public" }).status
+    assert_equal "Renamed public", JSON.parse(get(direct, cookie: nil).body).fetch("sourceName")
+    Database.with_connection do |db|
+      row = db.get_first_row("SELECT * FROM public_calendar_events")
+      refute_includes row.fetch("payload"), "Synthetic"
+      assert_raises(StorageEncryption::Invalid) { StorageEncryption.decrypt(row.fetch("payload"), "public_calendar_events", feed, row.fetch("event_key"), "wrong-id") }
+      assert_equal 3, db.get_first_value("SELECT generation FROM calendar_feeds WHERE id=?", [feed])
+    end
+    assert_equal 200, post("#{subscription_path}/#{feed}/edit", { name: "Private again", visibility: "private" }).status
+    assert_equal 404, get(direct, cookie: nil).status
+    assert_empty JSON.parse(get("/api/public-listings?calendar=1", cookie: nil).body).fetch("listings")
+    post("#{subscription_path}/#{feed}/edit", { name: "Public again", visibility: "public" })
+    next_id = JSON.parse(get("/api/public-listings?calendar=1", cookie: nil).body).fetch("listings").first.fetch("id")
+    assert_equal 200, post("#{subscription_path}/#{feed}/remove", {}).status
+    assert_equal 404, get("/api/public-listings/#{next_id}", cookie: nil).status
+    Database.with_connection { |db| assert_equal 0, db.get_first_value("SELECT count(*) FROM public_calendar_events") }
+  end
+
+  def test_reconciliation_handles_cancellation_classes_expiry_and_empty_public_feeds
+    Database.write do |db|
+      store = CalendarFeedStore.new(db, @circle)
+      events = CalendarFeedSchedule.parse(scheduled_calendar, time_zone: "UTC", source_url: "https://calendar.example.test/private-token")
+      id = store.create("https://calendar.example.test/private-token", "Public fixture", events, "public")
+      first_id = db.get_first_value("SELECT id FROM public_calendar_events")
+      store.reconcile(id)
+      assert_equal first_id, db.get_first_value("SELECT id FROM public_calendar_events")
+      %w[PRIVATE CONFIDENTIAL UNKNOWN].each do |classification|
+        changed = scheduled_calendar.sub("SUMMARY:", "CLASS:#{classification}\r\nSUMMARY:")
+        snapshot = CalendarFeedSchedule.parse(changed, time_zone: "UTC", source_url: "https://calendar.example.test/private-token")
+        db.execute("UPDATE calendar_feeds SET snapshot=? WHERE id=?", [StorageEncryption.encrypt(JSON.generate(snapshot), "calendar_feeds", @circle, id, "snapshot"), id])
+        store.reconcile(id)
+        assert_equal 0, db.get_first_value("SELECT count(*) FROM public_calendar_events")
+      end
+      db.execute("UPDATE calendar_feeds SET snapshot=? WHERE id=?", [StorageEncryption.encrypt(JSON.generate(events), "calendar_feeds", @circle, id, "snapshot"), id])
+      store.reconcile(id)
+      assert_equal 1, db.get_first_value("SELECT count(*) FROM public_calendar_events")
+      cancelled = scheduled_calendar.sub("SUMMARY:", "STATUS:CANCELLED\r\nSUMMARY:")
+      snapshot = CalendarFeedSchedule.parse(cancelled, time_zone: "UTC", source_url: "https://calendar.example.test/private-token")
+      assert_empty snapshot
+      db.execute("UPDATE calendar_feeds SET snapshot=? WHERE id=?", [StorageEncryption.encrypt(JSON.generate(snapshot), "calendar_feeds", @circle, id, "snapshot"), id])
+      store.reconcile(id)
+      assert_equal 0, db.get_first_value("SELECT count(*) FROM public_calendar_events")
+      empty_id = store.create("https://calendar.example.test/empty", "Empty public", [], "public")
+      assert_equal "public", store.details(empty_id).fetch(:visibility)
+      db.execute("UPDATE calendar_feeds SET snapshot=? WHERE id=?", [StorageEncryption.encrypt(JSON.generate(events), "calendar_feeds", @circle, id, "snapshot"), id])
+      store.reconcile(id)
+      db.execute("UPDATE public_calendar_events SET expires_at=?", [Time.now.to_i - 1])
+    end
+    assert_empty JSON.parse(get("/api/public-listings?calendar=1", cookie: nil).body).fetch("listings")
+    id = Database.with_connection { |db| db.get_first_value("SELECT id FROM public_calendar_events") }
+    assert_equal 404, get("/api/public-listings/#{id}", cookie: nil).status
+  end
+
+  def test_mixed_calendar_pagination_does_not_read_private_snapshots
+    Database.write do |db|
+      store = CalendarFeedStore.new(db, @circle)
+      events = CalendarFeedSchedule.parse(scheduled_calendar, time_zone: "UTC", source_url: "https://calendar.example.test/private-token")
+      store.create("https://calendar.example.test/private-token", "Public source", events, "public")
+      store.create("https://calendar.example.test/private", "Private source", events)
+      db.execute("UPDATE calendar_feeds SET config='unreadable',snapshot='unreadable' WHERE circle_id=?", [@circle])
+      55.times do |n|
+        id = SecureRandom.uuid
+        date = events.first.fetch("date")
+        payload = StorageEncryption.encrypt({ "title" => "Publication #{n}", "summary" => "", "time" => "" }, "publications", @circle, id, date)
+        db.execute("INSERT INTO publications (id,circle_id,record_id,plugin_id,date,payload) VALUES (?,?,?,?,?,?)", [id, @circle, id, "events", date, payload])
+      end
+    end
+    first = JSON.parse(get("/api/public-listings?calendar=1", cookie: nil).body)
+    assert_equal 50, first.fetch("listings").length
+    second = JSON.parse(get("/api/public-listings?calendar=1&after=#{first.fetch('next')}", cookie: nil).body)
+    combined = first.fetch("listings") + second.fetch("listings")
+    assert_equal 56, combined.length
+    assert_equal 56, combined.map { |item| item.fetch("id") }.uniq.length
+    assert_equal combined, combined.sort_by { |item| item.values_at("date", "id") }
+    assert_equal 1, combined.count { |item| item["sourceName"] }
+    assert_nil second.fetch("next")
+  end
+
   def test_private_subscriptions_are_separate_encrypted_rows_with_allowlisted_projections
     response = save_feed
     assert_equal 200, response.status, response.body

@@ -200,7 +200,7 @@ function scheduleRow(state, item) {
     return `<li><div class="schedule-row">
       <time class="date-stamp" datetime="${esc(date)}"><span>${esc(dateFormat(date, { month: 'short' }))}</span><strong>${Number(date.slice(-2))}</strong></time>
       <span class="schedule-copy"><strong>${esc(feedEvent.title)}</strong>
-        <small>${esc(feedEvent.allDay ? 'All day' : hour(time))} · ${esc(feedEvent.sourceName)} · Private</small>
+        <small>${esc(feedEvent.allDay ? 'All day' : hour(time))} · ${esc(feedEvent.sourceName)} · ${feedEvent.visibility === 'public' ? 'Public' : 'Private'}</small>
         ${feedEvent.location ? `<small>${esc(feedEvent.location)}</small>` : ''}
         ${feedEvent.description ? `<span>${esc(feedEvent.description)}</span>` : ''}
         ${link && link.startsWith('https:') ? `<a class="text-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Join video call</a>` : ''}
@@ -381,7 +381,7 @@ function calendar(state) {
       <section class="panel day-panel" aria-labelledby="selected-day-heading"><h2 id="selected-day-heading">${esc(fullDate(selected))}</h2>
         ${events.length ? `<ol class="schedule-list">${events.map(item => scheduleRow(state, item)).join("")}</ol>` : '<p class="quiet">Nothing scheduled.</p>'}
       </section>
-    </div>${state.circle.canManage && !demo && state.circle.calendarFeeds?.length ? `<section class="panel detail-panel"><h2>Private calendar sources</h2><ul class="slot-list">${state.circle.calendarFeeds.map(feed => `<li class="list-row"><span>${esc(feed.name)}</span><button class="btn btn-outline" data-action="edit-calendar" data-id="${esc(feed.id)}">Edit calendar</button></li>`).join('')}</ul></section>` : ''}`;
+    </div>${state.circle.canManage && !demo && state.circle.calendarFeeds?.length ? `<section class="panel detail-panel"><h2>Calendar sources</h2><ul class="slot-list">${state.circle.calendarFeeds.map(feed => `<li class="list-row"><span>${esc(feed.name)} · ${feed.visibility === 'public' ? 'Public' : 'Private'}</span><button class="btn btn-outline" data-action="edit-calendar" data-id="${esc(feed.id)}">Edit calendar</button></li>`).join('')}</ul></section>` : ''}`;
 }
 
 function commitmentPanel(state, record, plugin) {
@@ -591,7 +591,10 @@ export function renderPublic({ page, listings, next, loading, failure = "" }, si
     return `<article class="${detail ? "" : "panel detail-panel"}">
       ${detail ? "" : `<h2><a class="text-link" href="${pageHref({ page: "public-listing", id: listing.id })}">${esc(listing.title)}</a></h2>`}
       ${date ? `<p class="quiet">${esc(date)}</p>` : ""}
+      ${listing.sourceName ? `<p class="quiet">${esc(listing.sourceName)} · Public</p>` : ""}
       ${listing.summary ? `<p class="preserve">${esc(listing.summary)}</p>` : ""}
+      ${listing.location ? `<p>${esc(listing.location)}</p>` : ""}
+      ${/^https:\/\//.test(listing.videoLink || '') ? `<p><a class="text-link" href="${esc(listing.videoLink)}" rel="noreferrer noopener">Join video call</a></p>` : ""}
     </article>`;
   }).join("");
   return `<div class="account-shell">${brand()}<main id="main" class="account-card public-card panel" tabindex="-1">
