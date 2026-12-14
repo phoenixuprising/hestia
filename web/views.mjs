@@ -331,7 +331,8 @@ function calendar(state) {
     byDate.get(item.date).push(item);
   }
   const events = byDate.get(selected) ?? [];
-  return pageHeading("Calendar", "Upcoming activities in " + state.circle.timeZone.replaceAll("_", " ") + ". Select a date to update its agenda.") +
+  return pageHeading("Calendar", "Upcoming activities in " + state.circle.timeZone.replaceAll("_", " ") + ". Select a date to update its agenda.",
+    state.circle.canManage && !demo ? '<button class="btn btn-primary" data-action="add-calendar">Add calendar</button>' : "") +
     `<div class="calendar-layout">
       <section class="panel calendar-panel" aria-label="Month calendar">
         <div class="calendar-head"><h2>${esc(dateFormat(first, { month: "long", year: "numeric" }))}</h2>
