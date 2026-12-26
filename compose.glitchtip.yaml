@@ -1,6 +1,6 @@
 services:
   glitchtip:
-    image: glitchtip/glitchtip:7.0.1
+    image: glitchtip/glitchtip:7.0.3
     restart: unless-stopped
     depends_on:
       - postgres
